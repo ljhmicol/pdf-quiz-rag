@@ -1,0 +1,169 @@
+"""LLM abstraction: Gemini / OpenAI over plain httpx REST calls (no vendor SDK), plus a
+deterministic MOCK_MODE generator so the full pipeline (and the frontend) can be
+exercised with zero API keys."""
+import json
+import httpx
+from .config import settings
+
+SYSTEM_INSTRUCTION = (
+    "너는 대학생 전공 강의록을 분석하는 RAG 학습 도우미다. "
+    "주어진 컨텍스트(각 조각 앞에 [p.N] 형식의 페이지 번호가 붙어 있다)만 근거로 사용해 "
+    "핵심 요약과 예상 문제를 생성하라. 컨텍스트에 없는 내용은 절대 만들어내지 마라(hallucination 금지). "
+    "반드시 아래 JSON 스키마만 출력하라. 다른 설명, 마크다운, 코드블록 기호는 출력하지 마라.\n\n"
+    "{\n"
+    '  "summary": [ {"point": "핵심 요약 문장", "page": 1, "evidence": "원문 근거 구절"} , ... (5~8개) ],\n'
+    '  "questions": [ {"type": "mcq|ox|short", "question": "...", "options": ["...","...","...","..."] (mcq만, 아니면 null), '
+    '"answer": "...", "explanation": "...", "page": 1, "evidence": "원문 근거 구절"} , ... (정확히 10개, 유형을 섞어서) ]\n'
+    "}\n\n"
+    "page 값은 반드시 컨텍스트에 실제로 등장한 [p.N] 중 하나여야 한다. "
+    "evidence는 해당 페이지 원문에서 그대로 가져온 짧은 구절이어야 한다.\n\n"
+    "다음 규칙을 반드시 지켜라:\n"
+    "1) 컨텍스트는 문서 전체(초반~후반)에서 구간별로 고르게 추출되었다. summary와 questions도 "
+    "특정 한두 페이지에 몰리지 않고, 가능한 한 서로 다른 페이지/구간에 걸쳐 분산되도록 구성하라.\n"
+    "2) 표지, 목차/차례, 학습 목표, 참고문헌/References, 감사 인사 같은 안내성 내용만으로는 "
+    "요약이나 문제를 만들지 마라. 실제 개념을 설명하는 본문 내용만 사용하라.\n"
+    "3) questions 10개는 반드시 서로 다른 개념/주제에서 출제하라. 같은 개념을 OX와 서술형처럼 "
+    "여러 유형으로 중복 출제하지 마라. 각 문제는 서로 겹치지 않는 고유한 개념을 다뤄야 한다.\n"
+    "4) type이 'short'(서술형)인 문제는 단순 용어 암기형(예: '~의 이름을 쓰시오', '~은 무엇인가')이 "
+    "아니라, 원리·동작 과정·차이점·장단점 중 하나를 2~3문장으로 설명하도록 요구하는 "
+    "대학 시험 수준의 서술형 문제여야 한다. answer도 그 수준에 맞는 2~3문장 모범답안으로 작성하라."
+)
+
+
+def build_context_block(chunks: list[dict]) -> str:
+    parts = []
+    for c in chunks:
+        parts.append(f"[p.{c['page']}]\n{c['text']}")
+    return "\n\n---\n\n".join(parts)
+
+
+def _extract_json(text: str) -> dict:
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.strip("`")
+        if text.lower().startswith("json"):
+            text = text[4:]
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("JSON object not found in LLM response")
+    candidate = text[start : end + 1]
+    return json.loads(candidate)
+
+
+async def _call_gemini(prompt: str) -> str:
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+    )
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "systemInstruction": {"parts": [{"text": SYSTEM_INSTRUCTION}]},
+        "generationConfig": {"temperature": 0.3, "responseMimeType": "application/json"},
+    }
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(url, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+    return data["candidates"][0]["content"]["parts"][0]["text"]
+
+
+async def _call_openai(prompt: str) -> str:
+    url = "https://api.openai.com/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}"}
+    payload = {
+        "model": settings.OPENAI_MODEL,
+        "temperature": 0.3,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": SYSTEM_INSTRUCTION},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(url, headers=headers, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+    return data["choices"][0]["message"]["content"]
+
+
+def _mock_generate(chunks: list[dict]) -> dict:
+    """Deterministic fake output built straight from the real chunks, so MOCK_MODE still
+    exercises real page numbers / evidence text / the verification step."""
+    usable = [c for c in chunks if len(c["text"]) > 10] or chunks
+    summary = []
+    for c in usable[:6]:
+        snippet = c["text"][:60].strip().replace("\n", " ")
+        summary.append(
+            {
+                "point": f"(MOCK) {snippet}... 관련 핵심 내용 요약",
+                "page": c["page"],
+                "evidence": c["text"][:80].strip(),
+            }
+        )
+
+    types = ["mcq", "ox", "short"] * 4
+    questions = []
+    for i in range(10):
+        c = usable[i % len(usable)]
+        qtype = types[i]
+        ev = c["text"][:70].strip()
+        base = {
+            "type": qtype,
+            "page": c["page"],
+            "evidence": ev,
+        }
+        if qtype == "mcq":
+            base.update(
+                question=f"(MOCK) p.{c['page']} 내용 중 다음 설명과 가장 관련 있는 것은?",
+                options=["관련 있음 (정답)", "관련 없음 A", "관련 없음 B", "관련 없음 C"],
+                answer="관련 있음 (정답)",
+                explanation=f"p.{c['page']}의 원문 근거에 따라 해당 보기가 정답이다.",
+            )
+        elif qtype == "ox":
+            base.update(
+                question=f"(MOCK) p.{c['page']}에 따르면 위 근거 내용은 본문과 일치한다. (O/X)",
+                options=None,
+                answer="O",
+                explanation=f"p.{c['page']} 원문에서 그대로 확인되는 내용이다.",
+            )
+        else:
+            base.update(
+                question=f"(MOCK) p.{c['page']}에서 다루는 핵심 개념을 서술하라.",
+                options=None,
+                answer=f"{ev[:30]}... (핵심 개념 서술)",
+                explanation=f"p.{c['page']} 원문 근거를 바탕으로 서술형 정답을 구성한다.",
+            )
+        questions.append(base)
+    return {"summary": summary, "questions": questions}
+
+
+async def generate_summary_and_questions(chunks: list[dict]) -> dict:
+    if settings.MOCK_MODE:
+        return _mock_generate(chunks)
+
+    context = build_context_block(chunks)
+    prompt = (
+        f"다음은 강의록 PDF에서 추출한 컨텍스트다.\n\n{context}\n\n"
+        "위 컨텍스트만 근거로 핵심 요약과 예상 문제 10개(객관식/OX/서술형 섞어서)를 "
+        "앞서 안내한 JSON 스키마로만 출력하라."
+    )
+
+    async def _call():
+        if settings.LLM_PROVIDER == "openai":
+            if not settings.OPENAI_API_KEY:
+                raise RuntimeError("OPENAI_API_KEY가 설정되지 않았습니다.")
+            return await _call_openai(prompt)
+        if not settings.GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY가 설정되지 않았습니다.")
+        return await _call_gemini(prompt)
+
+    last_err = None
+    for attempt in range(2):
+        try:
+            raw = await _call()
+            return _extract_json(raw)
+        except Exception as e:  # retry once on parse/transient failure
+            last_err = e
+            continue
+    raise RuntimeError(f"LLM 응답을 처리하지 못했습니다: {last_err}")

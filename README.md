@@ -1,0 +1,145 @@
+# 강의록 RAG 예상문제 생성기 (PDF → 요약 + 예상 문제 MVP)
+
+대학생 전공 PDF 강의록을 업로드하면, 핵심 요약과 **페이지 출처 + 원문 근거**가 달린
+예상 문제(객관식/OX/서술형) 10개를 생성해주는 1인 사이드 프로젝트용 RAG 학습 도우미.
+로그인/회원가입/결제 없이 바로 업로드 → 결과 확인까지 되는 단일 화면 MVP.
+
+## 아키텍처
+
+```
+[React(Vite) + Tailwind]  --drag&drop PDF-->  [FastAPI /api/analyze]
+                                                     |
+                                PyMuPDF로 페이지별 텍스트 추출 (fitz)
+                                                     |
+                                   페이지 메타데이터 유지 청킹 (chunking.py)
+                                                     |
+                           TF-IDF 벡터화 + numpy 코사인 유사도로 대표 청크 선별 (retrieval.py)
+                                                     |
+                          LLM 호출 (Gemini/OpenAI REST, httpx) 또는 MOCK_MODE 생성기 (llm.py)
+                                                     |
+                         구조화 JSON 파싱 (Pydantic 스키마) → 근거 문장 원문 대조 검증 (verify.py)
+                                                     |
+                                 검증된 JSON 응답 (verified: true/false 포함)
+                                                     |
+                     [카드 UI 렌더링] 요약 카드 / 문제 카드(정답 토글, 유형 필터)
+```
+
+- Frontend: React (Vite) + Tailwind CSS (`frontend/`)
+- Backend: Python FastAPI (`backend/`)
+- LLM: `LLM_PROVIDER` 환경변수로 `gemini` / `openai` 선택, 둘 다 벤더 SDK 없이 `httpx` REST 직접 호출로 구현 (의존성 최소화)
+- 임베딩: 별도 임베딩 API를 호출하지 않고, **순수 numpy 기반 TF-IDF + 코사인 유사도**로 검색 단계를 구현. 비용 0원, 설치 실패 리스크 0(예: `faiss-cpu` 휠 문제 회피), MOCK_MODE에서도 실제 검색 로직을 100% 그대로 실행 가능.
+
+## 청킹(Chunking) 전략
+
+- PyMuPDF로 **페이지 단위**로 텍스트를 먼저 추출한다 (`pdf_utils.py`).
+- 페이지 경계를 절대 넘지 않는 청킹을 수행한다 (`chunking.py`): 한 페이지가 800자 이하면 그대로 1개 청크, 넘으면 800자 단위 + 120자 오버랩으로 분할. 분할된 조각도 모두 같은 페이지 번호를 유지한다.
+- 이렇게 하면 모든 청크가 **정확히 하나의 페이지 번호**에 귀속되어, 이후 어떤 생성 결과도 틀린 페이지로 잘못 매칭될 가능성이 구조적으로 차단된다.
+- 안내성 페이지 필터링(`chunking.py`의 `is_boilerplate_page`): 텍스트가 너무 짧거나(표지, 구분 슬라이드), 앞부분에 "목차/차례/학습 목표/Contents/References/참고문헌/Q&A/감사합니다" 같은 키워드가 있으면서 전체 분량도 짧은 페이지는 청킹 대상에서 제외한다. 본문 중간에 "References"를 인용만 하는 긴 페이지는 걸러지지 않도록 키워드 매치와 짧은 분량(400자 미만) 조건을 함께 요구한다.
+- 검색 단계(`retrieval.py`, `select_context_chunks`)는 **페이지 구간별 균등 샘플링** 방식이다. 전체 콘텐츠 페이지를 페이지 순서대로 `NUM_PAGE_BUCKETS`개(기본 6개) 구간으로 나누고, 구간마다 `MAX_CHUNKS_IN_CONTEXT ÷ 구간 수`만큼 할당량을 먼저 고정한 뒤, 구간 내부에서는 그 구간을 대표하는 청크를 TF-IDF 코사인 유사도로 고른다.
+  - **배경**: 처음엔 문서 전체에 대한 TF-IDF top-K만 썼는데, 37페이지 실제 테스트에서 특정 키워드가 몰린 2~3페이지(예: p.12~14)로 요약/문제가 쏠리는 문제가 나왔다. 구간별 할당량을 먼저 고정하면 이 쏠림이 구조적으로 불가능해진다.
+  - 한 구간이 비어 있으면(안내성 페이지 필터링 등으로) 남은 할당량은 다음 구간으로 넘어가고, 그래도 다 못 채우면 전체 청크에서 보충한다.
+
+## 할루시네이션 제어 방식
+
+1. **프롬프트 단계**: LLM에게 전달하는 컨텍스트의 각 청크 앞에 `[p.N]` 마커를 실제로 삽입해, 모델이 "컨텍스트에 없는 내용은 만들지 말라"는 지시와 함께 반드시 그 토큰을 그대로 인용하도록 유도한다 (`llm.py`의 `SYSTEM_INSTRUCTION`, `build_context_block`).
+2. **구조화 출력**: 모든 요약/문제 항목은 `page`(정수, 1-based)와 `evidence`(원문에서 그대로 가져온 짧은 구절)를 포함하는 고정 JSON 스키마로만 응답하도록 강제한다. 응답은 Pydantic 모델(`schemas.py`)로 파싱하며, 코드블록 기호가 섞여 와도 `{`~`}` 구간만 잘라 파싱하고 실패 시 1회 재시도한다.
+3. **사후 검증 (핵심)**: LLM이 "컨텍스트에서 인용했다"고 주장하는 것을 그대로 믿지 않는다. `verify.py`가 응답에 포함된 `(page, evidence)` 쌍을 **원본 PDF에서 실제로 추출한 해당 페이지 텍스트**와 직접 대조한다.
+   - 정규화(공백/대소문자 정리) 후 완전 포함(substring) 검사를 1차로 시도.
+   - 실패 시 evidence의 단어 집합 중 60% 이상이 해당 페이지 원문에 등장하는지 보는 퍼지 매칭을 2차로 적용.
+   - 두 검사 모두 실패하면 해당 항목은 버려지지 않고 그대로 반환되지만 `verified: false` 플래그가 붙고, 프론트엔드 카드에 "⚠ 근거 자동 검증 실패" 경고가 표시된다. 즉, 모델이 틀린 근거를 지어내도 **사용자에게 숨기지 않고 드러낸다**.
+4. **MOCK_MODE**도 동일한 검증 파이프라인을 그대로 통과한다 — 가짜 생성기가 실제 청크 텍스트에서 `page`/`evidence`를 가져오므로, API 키 없이도 검증 로직 자체를 end-to-end로 테스트할 수 있다.
+5. **문제 품질 규칙 (프롬프트)**: `SYSTEM_INSTRUCTION`에 아래 규칙을 명시해 37페이지 실제 테스트에서 드러난 품질 이슈를 해결했다.
+   - 표지/목차/학습 목표/참고문헌/Q&A 같은 안내성 내용만으로는 요약·문제를 만들지 말 것 (1차는 `chunking.py` 필터링, 2차는 프롬프트 레벨에서 재차 금지).
+   - 10개 문제는 서로 다른 개념에서 출제하고, 같은 개념을 OX/서술형 등 여러 유형으로 중복 출제하지 말 것.
+   - `type: "short"`(서술형)는 단순 용어 암기("~의 이름을 쓰시오")가 아니라 원리·동작 과정·차이점·장단점을 2~3문장으로 설명하는 대학 시험 수준으로 출제할 것.
+
+## 비용 방어
+
+- `rate_limit.py`: IP 기준 **하루 5회**(`DAILY_LIMIT_PER_IP`) 요청 제한 미들웨어. 날짜가 바뀌면 자동 리셋. `/api/analyze`에만 적용, `/health`는 제외.
+- 업로드 용량은 `Content-Length` 헤더를 신뢰하지 않고, 스트림을 직접 읽으며 누적 바이트 수가 10MB(`MAX_UPLOAD_MB`)를 넘는 즉시 끊는다.
+- MOCK_MODE에서는 LLM API를 전혀 호출하지 않아 개발/데모 중 비용이 0원이다.
+
+## 주요 기능
+
+- 드래그 앤 드롭 + 클릭 업로드, 클라이언트/서버 양쪽에서 PDF 형식·10MB 용량 검증
+- 단계별 로딩 표시: "PDF 분석 중..." → "문제 생성 중..."
+- 요약 카드: 요약 문장 + `p.N` 배지 + 원문 근거 인용 + 검증 실패 경고
+- 문제 카드: 유형 배지(객관식/OX/서술형), 정답/해설/근거 "정답 보기" 토글, 유형 필터
+- 에러 처리: PDF가 아닌 파일, 10MB 초과, 텍스트 추출 실패(스캔 이미지 PDF 등), 429 한도 초과를 모두 사용자 친화적 메시지로 표시
+
+## 디렉토리 구조
+
+```
+backend/
+  app/
+    main.py          FastAPI 앱, /health, /api/analyze
+    config.py        .env 기반 설정
+    pdf_utils.py      PyMuPDF 페이지별 텍스트 추출
+    chunking.py       페이지 경계 유지 청킹 + 안내성 페이지(표지/목차/참고문헌) 필터링
+    retrieval.py       페이지 구간별 균등 샘플링 + numpy TF-IDF 코사인 유사도 검색
+    llm.py             Gemini/OpenAI REST 호출 + MOCK_MODE 생성기
+    verify.py          근거 문장 원문 대조 검증
+    rate_limit.py       IP 일일 요청 제한 미들웨어
+    schemas.py          Pydantic 응답 스키마
+  requirements.txt
+  .env.example
+frontend/
+  src/
+    App.jsx
+    api.js
+    components/ (UploadZone, LoadingSteps, SummaryList, QuestionCard, QuestionFilter)
+```
+
+## 로컬 실행
+
+사전 준비: `backend/.env`에 `GEMINI_API_KEY` 또는 `OPENAI_API_KEY`를 넣고 `MOCK_MODE=false`로 바꾸면 실제 LLM 호출. 키 없이 그냥 써보려면 `MOCK_MODE=true`(기본값) 그대로 두면 된다.
+
+PowerShell(윈도우 기본 터미널) 기준 — `&&`가 아니라 `;` 사용, 두 서버는 각각 다른 터미널 창에서 실행:
+
+```powershell
+# 1) 백엔드 (터미널 1)
+cd backend; venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+
+# 2) 프론트엔드 (터미널 2, npm install은 이미 완료됨)
+cd frontend; npm run dev
+```
+
+브라우저에서 `http://localhost:5173` 접속. Vite dev 서버가 `/api`, `/health`를 `http://127.0.0.1:8000`으로 프록시한다 (`vite.config.js`).
+
+### 검증 내역 (이 리포지토리에서 실행 확인됨)
+
+- `backend`: venv 생성, `pip install -r requirements.txt` 성공
+- `GET /health` → `{"status":"ok","mock_mode":true,"llm_provider":"gemini"}` 200 OK
+- PyMuPDF로 2페이지 테스트 PDF 생성 → `POST /api/analyze` → 요약 2건 + 문제 10건(mcq/ox/short 혼합), 모든 `page`/`evidence` 쌍 `verified:true` 확인
+- `frontend`: `npm install`, `npm run build` 성공(타입/빌드 에러 없음), `npm run dev` 기동 후 `/`, `/health` 프록시 모두 200 확인
+- **실제 Gemini API 키 연동 테스트**: `MOCK_MODE=false`로 전환 후 실제 호출 확인. 기본 모델명이던 `gemini-2.0-flash`가 이미 퇴역해 404가 나는 것을 발견해 `gemini-3.5-flash-lite`로 교체(`GEMINI_MODEL` 환경변수로 다른 모델 지정 가능).
+- **37페이지 합성 PDF로 검색/필터링 품질 테스트**: 표지·목차·학습목표·본문 31페이지·참고문헌·Q&A·감사 슬라이드를 섞은 테스트 PDF로 확인.
+  - 안내성 페이지 6개(표지/목차/학습목표/참고문헌/Q&A/감사) 전부 청킹 대상에서 정확히 제외됨.
+  - `select_context_chunks(top_k=12, num_buckets=6)` 결과가 6구간에 걸쳐 정확히 2개씩(`[2,2,2,2,2,2]`) 균등 분배됨 — 쏠림 없음.
+  - 실제 Gemini 응답의 summary/question 페이지도 p.7~p.33 전체에 분산(예: `[7,9,11,15,22,26,31,33]`), 안내성 페이지는 결과에 전혀 등장하지 않음.
+  - 생성된 10문제가 서로 다른 개념(정렬 복잡도/이진 탐색/BFS·DFS/분할 정복/퀵 정렬/큐/DP 피보나치/그리디 vs DP/BST/LCS)에서 출제됨, 중복 없음.
+  - 서술형 3문제 모두 "~차이점을 설명하시오", "~이유를 설명하시오" 형태로 출제 — 단순 용어 암기형 없음.
+
+## 환경변수 (`backend/.env`)
+
+| 변수 | 설명 | 기본값 |
+|---|---|---|
+| `LLM_PROVIDER` | `gemini` 또는 `openai` | `gemini` |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | 선택한 provider의 API 키 | (빈값) |
+| `GEMINI_MODEL` | 사용할 Gemini 모델명. Google이 모델을 자주 퇴역시키므로 404가 나면 [모델 목록](https://ai.google.dev/gemini-api/docs/models)에서 `generateContent`를 지원하는 최신 모델명으로 교체 | `gemini-3.5-flash-lite` |
+| `MOCK_MODE` | `auto`(기본): 키가 없으면 mock, 키를 넣으면 자동으로 실제 LLM 호출. `true`/`false`로 명시하면 강제 적용 | `auto` |
+| `MAX_UPLOAD_MB` | 업로드 최대 용량(MB) | `10` |
+| `DAILY_LIMIT_PER_IP` | IP당 일일 요청 한도 | `5` |
+| `MAX_CHUNKS_IN_CONTEXT` | LLM에 전달할 최대 청크 수 | `12` |
+| `NUM_PAGE_BUCKETS` | 균등 샘플링용 페이지 구간 수 (문서를 이 수만큼 구간으로 나눠 구간별로 청크를 고르게 뽑음) | `6` |
+
+---
+
+## 바로 실행하기 (PowerShell, 두 터미널)
+
+```powershell
+cd backend; venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+cd frontend; npm run dev
+```
+
+`backend/.env`에 `GEMINI_API_KEY`(또는 `OPENAI_API_KEY`)만 넣으면 `MOCK_MODE=auto`가 자동으로 실제 LLM 호출로 전환됨. 키 없이 그대로 두면 mock으로 바로 동작.

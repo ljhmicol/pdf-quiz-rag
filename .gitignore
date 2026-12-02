@@ -1,0 +1,29 @@
+# env / secrets
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# python
+backend/venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# node
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/
