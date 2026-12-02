@@ -1,14 +1,15 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .rate_limit import DailyIpRateLimitMiddleware
+from .rate_limit import DailyIpRateLimitMiddleware, quota_store, client_ip
 from .pdf_utils import extract_pages, PdfExtractionError
 from .chunking import chunk_pages
 from .retrieval import select_context_chunks
 from .llm import generate_summary_and_questions
 from .verify import verify_citation
-from .schemas import AnalyzeResponse, SummaryPoint, QuestionItem
+from .mermaid import sanitize_mermaid
+from .schemas import AnalyzeResponse, SummaryTopic, QuestionItem, QuotaResponse
 
 app = FastAPI(title="PDF Quiz RAG MVP", version="1.0.0")
 
@@ -29,6 +30,17 @@ async def health():
     return {"status": "ok", "mock_mode": settings.MOCK_MODE, "llm_provider": settings.LLM_PROVIDER}
 
 
+@app.get("/api/quota", response_model=QuotaResponse)
+async def quota(request: Request):
+    """남은 무료 생성 횟수 조회. 조회 자체는 쿼터를 소모하지 않는다."""
+    ip = client_ip(request)
+    return QuotaResponse(
+        remaining_quota=quota_store.remaining(ip),
+        daily_limit=settings.DAILY_LIMIT,
+        used=quota_store.used(ip),
+    )
+
+
 async def _read_upload_limited(file: UploadFile) -> bytes:
     chunks = []
     total = 0
@@ -47,7 +59,7 @@ async def _read_upload_limited(file: UploadFile) -> bytes:
 
 
 @app.post("/api/analyze", response_model=AnalyzeResponse)
-async def analyze(file: UploadFile = File(...)):
+async def analyze(request: Request, file: UploadFile = File(...)):
     filename = file.filename or "upload.pdf"
     content_type_ok = (file.content_type or "").lower() in ("application/pdf", "application/x-pdf")
     ext_ok = filename.lower().endswith(".pdf")
@@ -78,15 +90,39 @@ async def analyze(file: UploadFile = File(...)):
         raise HTTPException(status_code=502, detail=f"문제 생성 중 오류가 발생했습니다: {e}")
 
     summary_items = []
-    for s in raw.get("summary", []):
+    for s in raw.get("summaries", []):
         try:
-            page = int(s.get("page"))
+            page_start = int(s.get("page_start"))
+            page_end = int(s.get("page_end", page_start))
         except (TypeError, ValueError):
             continue
+        if page_end < page_start:
+            page_start, page_end = page_end, page_start
+
+        key_points = [str(k).strip() for k in (s.get("key_points") or []) if str(k).strip()]
+        if not key_points:
+            continue
+
         evidence = str(s.get("evidence", ""))
-        verified = verify_citation(page, evidence, pages_by_no)
+        # 요약 카드도 문제와 동일하게 근거를 원문과 대조한다. 주제는 범위를 가지므로
+        # page_start~page_end 중 한 페이지에서라도 근거가 확인되면 verified로 본다.
+        verified = any(
+            verify_citation(p, evidence, pages_by_no) for p in range(page_start, page_end + 1)
+        )
+        pages_label = f"p.{page_start}" if page_start == page_end else f"p.{page_start}~{page_end}"
+
         summary_items.append(
-            SummaryPoint(point=str(s.get("point", "")), page=page, evidence=evidence, verified=verified)
+            SummaryTopic(
+                topic=str(s.get("topic", "")).strip() or f"주제 ({pages_label})",
+                pages=pages_label,
+                page_start=page_start,
+                page_end=page_end,
+                key_points=key_points,
+                exam_tip=str(s.get("exam_tip", "")).strip(),
+                diagram=sanitize_mermaid(s.get("diagram")),
+                evidence=evidence,
+                verified=verified,
+            )
         )
 
     question_items = []
@@ -117,7 +153,9 @@ async def analyze(file: UploadFile = File(...)):
     return AnalyzeResponse(
         filename=filename,
         page_count=len(pages),
-        summary=summary_items,
+        summaries=summary_items,
         questions=question_items,
         mock_mode=settings.MOCK_MODE,
+        remaining_quota=quota_store.remaining(client_ip(request)),
+        daily_limit=settings.DAILY_LIMIT,
     )

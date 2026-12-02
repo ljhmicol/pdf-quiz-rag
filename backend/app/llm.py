@@ -8,17 +8,21 @@ from .config import settings
 SYSTEM_INSTRUCTION = (
     "너는 대학생 전공 강의록을 분석하는 RAG 학습 도우미다. "
     "주어진 컨텍스트(각 조각 앞에 [p.N] 형식의 페이지 번호가 붙어 있다)만 근거로 사용해 "
-    "핵심 요약과 예상 문제를 생성하라. 컨텍스트에 없는 내용은 절대 만들어내지 마라(hallucination 금지). "
+    "주제별 벼락치기 노트와 예상 문제를 생성하라. "
+    "컨텍스트에 없는 내용은 절대 만들어내지 마라(hallucination 금지). "
     "반드시 아래 JSON 스키마만 출력하라. 다른 설명, 마크다운, 코드블록 기호는 출력하지 마라.\n\n"
     "{\n"
-    '  "summary": [ {"point": "핵심 요약 문장", "page": 1, "evidence": "원문 근거 구절"} , ... (5~8개) ],\n'
+    '  "summaries": [ {"topic": "주제명", "page_start": 11, "page_end": 12, '
+    '"key_points": ["상세 불릿 1", "상세 불릿 2", "상세 불릿 3"], '
+    '"exam_tip": "출제 포인트 한 줄", "diagram": "graph TD\\n  A[\\"...\\"] --> B[\\"...\\"]" 또는 null, '
+    '"evidence": "page_start 페이지 원문에서 그대로 가져온 구절"} , ... (4~6개) ],\n'
     '  "questions": [ {"type": "mcq|ox|short", "question": "...", "options": ["...","...","...","..."] (mcq만, 아니면 null), '
     '"answer": "...", "explanation": "...", "page": 1, "evidence": "원문 근거 구절"} , ... (정확히 10개, 유형을 섞어서) ]\n'
     "}\n\n"
-    "page 값은 반드시 컨텍스트에 실제로 등장한 [p.N] 중 하나여야 한다. "
+    "page / page_start / page_end 값은 반드시 컨텍스트에 실제로 등장한 [p.N] 중 하나여야 한다. "
     "evidence는 해당 페이지 원문에서 그대로 가져온 짧은 구절이어야 한다.\n\n"
     "다음 규칙을 반드시 지켜라:\n"
-    "1) 컨텍스트는 문서 전체(초반~후반)에서 구간별로 고르게 추출되었다. summary와 questions도 "
+    "1) 컨텍스트는 문서 전체(초반~후반)에서 구간별로 고르게 추출되었다. summaries와 questions도 "
     "특정 한두 페이지에 몰리지 않고, 가능한 한 서로 다른 페이지/구간에 걸쳐 분산되도록 구성하라.\n"
     "2) 표지, 목차/차례, 학습 목표, 참고문헌/References, 감사 인사 같은 안내성 내용만으로는 "
     "요약이나 문제를 만들지 마라. 실제 개념을 설명하는 본문 내용만 사용하라.\n"
@@ -26,7 +30,22 @@ SYSTEM_INSTRUCTION = (
     "여러 유형으로 중복 출제하지 마라. 각 문제는 서로 겹치지 않는 고유한 개념을 다뤄야 한다.\n"
     "4) type이 'short'(서술형)인 문제는 단순 용어 암기형(예: '~의 이름을 쓰시오', '~은 무엇인가')이 "
     "아니라, 원리·동작 과정·차이점·장단점 중 하나를 2~3문장으로 설명하도록 요구하는 "
-    "대학 시험 수준의 서술형 문제여야 한다. answer도 그 수준에 맞는 2~3문장 모범답안으로 작성하라."
+    "대학 시험 수준의 서술형 문제여야 한다. answer도 그 수준에 맞는 2~3문장 모범답안으로 작성하라.\n"
+    "5) summaries는 PDF 전체 내용을 4~6개의 핵심 주제로 묶은 '시험 직전 벼락치기 노트'다. "
+    "각 주제의 key_points는 3~4개이며, 한 줄 정의 나열이 아니라 개념의 원리·동작 과정·"
+    "다른 개념과의 비교·장단점까지 담은 상세한 불릿이어야 한다. "
+    "exam_tip은 시험에 자주 나오는 출제 포인트나 학생이 헷갈리기 쉬운 함정을 한 줄로 집어준다.\n"
+    "6) diagram은 흐름, 비교, 계층 구조, 알고리즘 동작 과정처럼 '그림으로 그리면 이해가 쉬운' "
+    "주제 2~3개에만 Mermaid 코드로 채우고, 그림이 어울리지 않는 주제는 반드시 null로 둬라. "
+    "Mermaid 문법 규칙(어기면 렌더링이 실패한다):\n"
+    "   - 'graph TD' 또는 'flowchart LR' 중 하나로만 시작한다.\n"
+    '   - 모든 노드 텍스트는 반드시 큰따옴표로 감싼다: A["텍스트"] 형태. '
+    "A[텍스트]처럼 따옴표 없이 쓰지 마라.\n"
+    "   - 노드 텍스트 안에 괄호 ( ), 중괄호, 대괄호, 세미콜론, 따옴표, 줄바꿈을 넣지 마라.\n"
+    "   - 노드 id는 A, B, C 같은 알파벳만 쓴다. 한글 id를 쓰지 마라.\n"
+    "   - 화살표는 --> 와 -->|\"라벨\"| 만 쓴다.\n"
+    "   - style, classDef, click, subgraph 같은 부가 문법은 쓰지 마라.\n"
+    "   - 노드는 3~6개로 간단하게 유지한다."
 )
 
 
@@ -91,14 +110,39 @@ def _mock_generate(chunks: list[dict]) -> dict:
     """Deterministic fake output built straight from the real chunks, so MOCK_MODE still
     exercises real page numbers / evidence text / the verification step."""
     usable = [c for c in chunks if len(c["text"]) > 10] or chunks
-    summary = []
-    for c in usable[:6]:
-        snippet = c["text"][:60].strip().replace("\n", " ")
-        summary.append(
+
+    # 주제 수는 4~5개. 각 주제는 연속한 청크 두 개를 묶어 페이지 범위를 만든다.
+    # diagram은 일부러 일부만 채워서(나머지는 null) 프론트엔드의 렌더링 경로와
+    # null 분기를 MOCK_MODE에서도 둘 다 타게 한다.
+    mock_diagrams = [
+        'graph TD\n  A["입력 데이터"] --> B["전처리"]\n  B --> C["알고리즘 적용"]\n  C --> D["결과 출력"]',
+        None,
+        'flowchart LR\n  A["방법 A"] -->|"장점"| B["빠른 속도"]\n  A -->|"단점"| C["많은 메모리"]\n  D["방법 B"] -->|"장점"| E["적은 메모리"]',
+        None,
+        None,
+    ]
+
+    summaries = []
+    n_topics = min(5, max(1, len(usable) // 2)) if len(usable) >= 2 else 1
+    for t in range(n_topics):
+        first = usable[min(t * 2, len(usable) - 1)]
+        second = usable[min(t * 2 + 1, len(usable) - 1)]
+        snippet = first["text"][:40].strip().replace("\n", " ")
+        page_start = min(first["page"], second["page"])
+        page_end = max(first["page"], second["page"])
+        summaries.append(
             {
-                "point": f"(MOCK) {snippet}... 관련 핵심 내용 요약",
-                "page": c["page"],
-                "evidence": c["text"][:80].strip(),
+                "topic": f"(MOCK) 주제 {t + 1}: {snippet}",
+                "page_start": page_start,
+                "page_end": page_end,
+                "key_points": [
+                    f"(MOCK) 핵심 개념: {first['text'][:70].strip()}",
+                    f"(MOCK) 원리와 동작 과정: {second['text'][:70].strip()}",
+                    "(MOCK) 비교/장단점: 실제 모드에서는 LLM이 다른 개념과의 차이와 트레이드오프를 설명합니다.",
+                ],
+                "exam_tip": f"(MOCK) p.{page_start}~{page_end} 범위에서 정의와 복잡도를 바꿔 묻는 함정이 자주 나옵니다.",
+                "diagram": mock_diagrams[t % len(mock_diagrams)],
+                "evidence": first["text"][:80].strip(),
             }
         )
 
@@ -135,7 +179,7 @@ def _mock_generate(chunks: list[dict]) -> dict:
                 explanation=f"p.{c['page']} 원문 근거를 바탕으로 서술형 정답을 구성한다.",
             )
         questions.append(base)
-    return {"summary": summary, "questions": questions}
+    return {"summaries": summaries, "questions": questions}
 
 
 async def generate_summary_and_questions(chunks: list[dict]) -> dict:
@@ -145,7 +189,7 @@ async def generate_summary_and_questions(chunks: list[dict]) -> dict:
     context = build_context_block(chunks)
     prompt = (
         f"다음은 강의록 PDF에서 추출한 컨텍스트다.\n\n{context}\n\n"
-        "위 컨텍스트만 근거로 핵심 요약과 예상 문제 10개(객관식/OX/서술형 섞어서)를 "
+        "위 컨텍스트만 근거로 주제별 벼락치기 노트 4~6개와 예상 문제 10개(객관식/OX/서술형 섞어서)를 "
         "앞서 안내한 JSON 스키마로만 출력하라."
     )
 

@@ -30,7 +30,10 @@ class Settings:
     GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     MAX_UPLOAD_MB: float = float(os.getenv("MAX_UPLOAD_MB", "10"))
-    DAILY_LIMIT_PER_IP: int = int(os.getenv("DAILY_LIMIT_PER_IP", "5"))
+
+    # 하루 무료 생성 횟수(IP 기준). 새 이름은 DAILY_LIMIT이고, 이전 이름인
+    # DAILY_LIMIT_PER_IP도 하위 호환으로 계속 인정한다.
+    DAILY_LIMIT: int = int(os.getenv("DAILY_LIMIT") or os.getenv("DAILY_LIMIT_PER_IP") or "3")
     MAX_CHUNKS_IN_CONTEXT: int = int(os.getenv("MAX_CHUNKS_IN_CONTEXT", "12"))
     NUM_PAGE_BUCKETS: int = int(os.getenv("NUM_PAGE_BUCKETS", "6"))
     ALLOWED_ORIGINS: list[str] = [

@@ -1,6 +1,6 @@
 # 강의록 RAG 예상문제 생성기 (PDF → 요약 + 예상 문제 MVP)
 
-대학생 전공 PDF 강의록을 업로드하면, 핵심 요약과 **페이지 출처 + 원문 근거**가 달린
+대학생 전공 PDF 강의록을 업로드하면, 주제별 벼락치기 노트와 **페이지 출처 + 원문 근거**가 달린
 예상 문제(객관식/OX/서술형) 10개를 생성해주는 1인 사이드 프로젝트용 RAG 학습 도우미.
 로그인/회원가입/결제 없이 바로 업로드 → 결과 확인까지 되는 단일 화면 MVP.
 
@@ -23,7 +23,7 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
                                                      |
                                  검증된 JSON 응답 (verified: true/false 포함)
                                                      |
-                     [카드 UI 렌더링] 요약 카드 / 문제 카드(정답 토글, 유형 필터)
+        [2단 대시보드] 주제별 벼락치기 노트(+Mermaid 다이어그램) / 인터랙티브 퀴즈
 ```
 
 - Frontend: React (Vite) + Tailwind CSS (`frontend/`)
@@ -44,7 +44,7 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
 ## 할루시네이션 제어 방식
 
 1. **프롬프트 단계**: LLM에게 전달하는 컨텍스트의 각 청크 앞에 `[p.N]` 마커를 실제로 삽입해, 모델이 "컨텍스트에 없는 내용은 만들지 말라"는 지시와 함께 반드시 그 토큰을 그대로 인용하도록 유도한다 (`llm.py`의 `SYSTEM_INSTRUCTION`, `build_context_block`).
-2. **구조화 출력**: 모든 요약/문제 항목은 `page`(정수, 1-based)와 `evidence`(원문에서 그대로 가져온 짧은 구절)를 포함하는 고정 JSON 스키마로만 응답하도록 강제한다. 응답은 Pydantic 모델(`schemas.py`)로 파싱하며, 코드블록 기호가 섞여 와도 `{`~`}` 구간만 잘라 파싱하고 실패 시 1회 재시도한다.
+2. **구조화 출력**: 모든 노트/문제 항목은 페이지 번호(정수, 1-based)와 `evidence`(원문에서 그대로 가져온 짧은 구절)를 포함하는 고정 JSON 스키마로만 응답하도록 강제한다. 노트는 `page_start`/`page_end` 정수를 받아 표시용 `pages`("p.11~12") 문자열을 서버에서 만들고, 검증에는 정수를 쓴다 — LLM이 만든 자유 문자열을 파싱하지 않기 때문에 범위가 깨질 여지가 없다. 응답은 Pydantic 모델(`schemas.py`)로 파싱하며, 코드블록 기호가 섞여 와도 `{`~`}` 구간만 잘라 파싱하고 실패 시 1회 재시도한다.
 3. **사후 검증 (핵심)**: LLM이 "컨텍스트에서 인용했다"고 주장하는 것을 그대로 믿지 않는다. `verify.py`가 응답에 포함된 `(page, evidence)` 쌍을 **원본 PDF에서 실제로 추출한 해당 페이지 텍스트**와 직접 대조한다.
    - 정규화(공백/대소문자 정리) 후 완전 포함(substring) 검사를 1차로 시도.
    - 실패 시 evidence의 단어 집합 중 60% 이상이 해당 페이지 원문에 등장하는지 보는 퍼지 매칭을 2차로 적용.
@@ -55,9 +55,15 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
    - 10개 문제는 서로 다른 개념에서 출제하고, 같은 개념을 OX/서술형 등 여러 유형으로 중복 출제하지 말 것.
    - `type: "short"`(서술형)는 단순 용어 암기("~의 이름을 쓰시오")가 아니라 원리·동작 과정·차이점·장단점을 2~3문장으로 설명하는 대학 시험 수준으로 출제할 것.
 
+6. **주제별 노트 스키마**: `summaries[]`는 `topic` / `pages`(표시용) / `page_start`·`page_end`(검증용 정수) / `key_points[3~4]` / `exam_tip` / `diagram`(nullable) / `evidence` / `verified` 구조다. 노트도 문제와 똑같이 `evidence`를 원문과 대조하며, 주제는 범위를 가지므로 `page_start~page_end` 중 한 페이지에서라도 근거가 확인되면 `verified: true`로 본다.
+7. **Mermaid 다이어그램 2중 방어**: 그림이 어울리는 주제 2~3개에만 Mermaid 코드를 만들게 하고(나머지는 `null`), 프롬프트에서 노드 라벨을 반드시 큰따옴표로 감싸고 괄호·특수문자·`style`/`subgraph` 같은 부가 문법을 금지한다.
+   - 1차(서버, `mermaid.py`): 허용된 헤더(`graph TD` 등)·금지 문법·따옴표 없는 라벨을 검사해 렌더링이 실패할 코드는 아예 `null`로 떨어뜨린다.
+   - 2차(프론트, `Diagram.jsx`): `mermaid.render()`의 parse/render 예외를 try/catch로 잡아 실패 시 해당 다이어그램 영역만 조용히 숨긴다. 즉 LLM이 깨진 문법을 만들어도 화면은 깨지지 않는다.
+
 ## 비용 방어
 
-- `rate_limit.py`: IP 기준 **하루 5회**(`DAILY_LIMIT_PER_IP`) 요청 제한 미들웨어. 날짜가 바뀌면 자동 리셋. `/api/analyze`에만 적용, `/health`는 제외.
+- `rate_limit.py`: IP 기준 **하루 3회**(`DAILY_LIMIT`) 요청 제한 미들웨어. 날짜가 바뀌면 자동 리셋. `/api/analyze`에만 적용하고, `/health`와 `/api/quota`는 제외한다 — 남은 횟수를 조회하는 것만으로 무료 횟수가 깎이면 안 되기 때문이다.
+- 카운터는 미들웨어 인스턴스가 아니라 모듈 레벨 `quota_store`(`QuotaStore`)에 두어, 미들웨어가 집행하는 수치와 `GET /api/quota` / 분석 응답의 `remaining_quota`가 같은 출처를 보게 했다.
 - 업로드 용량은 `Content-Length` 헤더를 신뢰하지 않고, 스트림을 직접 읽으며 누적 바이트 수가 10MB(`MAX_UPLOAD_MB`)를 넘는 즉시 끊는다.
 - MOCK_MODE에서는 LLM API를 전혀 호출하지 않아 개발/데모 중 비용이 0원이다.
 
@@ -65,8 +71,9 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
 
 - 드래그 앤 드롭 + 클릭 업로드, 클라이언트/서버 양쪽에서 PDF 형식·10MB 용량 검증
 - 단계별 로딩 표시: "PDF 분석 중..." → "문제 생성 중..."
-- 요약 카드: 요약 문장 + `p.N` 배지 + 원문 근거 인용 + 검증 실패 경고
-- 문제 카드: 유형 배지(객관식/OX/서술형), 정답/해설/근거 "정답 보기" 토글, 유형 필터
+- 주제별 벼락치기 노트 카드: 주제명 + 페이지 범위 배지 + 상세 불릿(개념/원리/비교) + Mermaid 다이어그램 + '출제 포인트' 박스 + 검증 실패 경고
+- 인터랙티브 퀴즈: 객관식 보기 즉시 채점, OX 버튼 즉시 채점, 서술형 모범답안 확인 후 자가 채점, [전체/틀린 문제만] 필터 + 다시 풀기
+- 남은 무료 횟수 배지(`무료 2/3회 남음`), 0회면 업로드 비활성화 + 안내 메시지
 - 에러 처리: PDF가 아닌 파일, 10MB 초과, 텍스트 추출 실패(스캔 이미지 PDF 등), 429 한도 초과를 모두 사용자 친화적 메시지로 표시
 
 ## 디렉토리 구조
@@ -74,14 +81,15 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
 ```
 backend/
   app/
-    main.py          FastAPI 앱, /health, /api/analyze
+    main.py          FastAPI 앱, /health, /api/quota, /api/analyze
     config.py        .env 기반 설정
     pdf_utils.py      PyMuPDF 페이지별 텍스트 추출
     chunking.py       페이지 경계 유지 청킹 + 안내성 페이지(표지/목차/참고문헌) 필터링
     retrieval.py       페이지 구간별 균등 샘플링 + numpy TF-IDF 코사인 유사도 검색
     llm.py             Gemini/OpenAI REST 호출 + MOCK_MODE 생성기
     verify.py          근거 문장 원문 대조 검증
-    rate_limit.py       IP 일일 요청 제한 미들웨어
+    rate_limit.py       IP 일일 요청 제한 미들웨어 + 공용 QuotaStore
+    mermaid.py          LLM이 만든 Mermaid 코드의 서버측 문법 검증/차단
     schemas.py          Pydantic 응답 스키마
   requirements.txt
   .env.example
@@ -89,7 +97,8 @@ frontend/
   src/
     App.jsx
     api.js
-    components/ (UploadZone, LoadingSteps, SummaryList, QuestionCard, QuestionFilter)
+    components/ (Navbar, UploadZone, LoadingSteps, ProgressCard, SummaryList,
+                 Diagram, QuizToolbar, QuestionCard)
 ```
 
 ## 로컬 실행
@@ -122,6 +131,14 @@ cd frontend; npm run dev
   - 생성된 10문제가 서로 다른 개념(정렬 복잡도/이진 탐색/BFS·DFS/분할 정복/퀵 정렬/큐/DP 피보나치/그리디 vs DP/BST/LCS)에서 출제됨, 중복 없음.
   - 서술형 3문제 모두 "~차이점을 설명하시오", "~이유를 설명하시오" 형태로 출제 — 단순 용어 암기형 없음.
 
+- **주제별 노트 / Mermaid / 쿼터 업그레이드 검증**:
+  - `MOCK_MODE=true`: 10페이지 PDF → `summaries` 5건(각 `key_points` 3개, 다이어그램 2건·`null` 3건), 전부 `verified:true`.
+  - `sanitize_mermaid()` 단위 테스트 10케이스 통과 — 정상 코드(`graph TD`, `flowchart LR`, ```mermaid 펜스)는 PASS, 따옴표 없는 라벨·`sequenceDiagram`·`style`·`subgraph`·1줄 코드·`None`은 모두 REJECTED.
+  - 쿼터: 1~3번째 `POST /api/analyze` 200, 4번째 429 + 안내 메시지, `GET /api/quota`는 `{"remaining_quota":0,"daily_limit":3,"used":3}`로 일치. `/api/quota` 조회 자체는 횟수를 소모하지 않음(3/3 유지) 확인.
+  - **실제 Gemini 호출**: `summaries` 5건이 `p.1~3 / p.4~5 / p.6 / p.7~8 / p.9~10`으로 문서 전체에 분산, `key_points`는 전부 3개이고 복잡도·트레이드오프를 담은 상세 불릿으로 생성됨, 다이어그램은 2건만 생성되고 3건은 `null`, 전부 `verified:true`, `remaining_quota` 2/3 정상 반영.
+  - 실제 생성된 Mermaid 코드 2건을 `mermaid.parse()`로 재검증 — 문법 통과 확인(의도적으로 깨뜨린 코드만 `Parse error on line 2`로 분리됨).
+  - `frontend`: `npm run build` 에러 없음(mermaid는 동적 import라 메인 번들 240kB 유지, 청크 크기 경고만 발생).
+
 ## 환경변수 (`backend/.env`)
 
 | 변수 | 설명 | 기본값 |
@@ -131,7 +148,7 @@ cd frontend; npm run dev
 | `GEMINI_MODEL` | 사용할 Gemini 모델명. Google이 모델을 자주 퇴역시키므로 404가 나면 [모델 목록](https://ai.google.dev/gemini-api/docs/models)에서 `generateContent`를 지원하는 최신 모델명으로 교체 | `gemini-3.5-flash-lite` |
 | `MOCK_MODE` | `auto`(기본): 키가 없으면 mock, 키를 넣으면 자동으로 실제 LLM 호출. `true`/`false`로 명시하면 강제 적용 | `auto` |
 | `MAX_UPLOAD_MB` | 업로드 최대 용량(MB) | `10` |
-| `DAILY_LIMIT_PER_IP` | IP당 일일 요청 한도 | `5` |
+| `DAILY_LIMIT` | IP당 하루 무료 생성 한도 (이전 이름 `DAILY_LIMIT_PER_IP`도 하위 호환 인정) | `3` |
 | `MAX_CHUNKS_IN_CONTEXT` | LLM에 전달할 최대 청크 수 | `12` |
 | `NUM_PAGE_BUCKETS` | 균등 샘플링용 페이지 구간 수 (문서를 이 수만큼 구간으로 나눠 구간별로 청크를 고르게 뽑음) | `6` |
 
