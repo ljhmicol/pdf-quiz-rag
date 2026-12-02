@@ -40,9 +40,9 @@ export default function UploadZone({ onFile, disabled }) {
         }}
         onClick={() => !disabled && inputRef.current?.click()}
         className={[
-          'cursor-pointer rounded-2xl border-2 border-dashed p-10 text-center transition-colors',
-          disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-indigo-400 hover:bg-indigo-50/50',
-          dragOver ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 bg-white',
+          'cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-colors',
+          disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-ink/40 hover:bg-white',
+          dragOver ? 'border-ink bg-white' : 'border-line bg-white/60',
         ].join(' ')}
       >
         <input
@@ -53,12 +53,21 @@ export default function UploadZone({ onFile, disabled }) {
           disabled={disabled}
           onChange={(e) => validateAndSend(e.target.files?.[0])}
         />
-        <p className="text-lg font-semibold text-slate-700">
-          PDF 강의록을 여기에 드래그하거나 클릭해서 업로드하세요
-        </p>
-        <p className="mt-2 text-sm text-slate-500">최대 {MAX_MB}MB, PDF 파일만 가능합니다.</p>
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-ink/5">
+          <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6 text-ink">
+            <path
+              d="M12 16V4m0 0 4 4m-4-4-4 4M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+        <p className="text-base font-semibold text-ink">PDF 강의록을 드래그하거나 클릭해서 업로드</p>
+        <p className="mt-1.5 text-sm text-gray-500">최대 {MAX_MB}MB, PDF 파일만 가능합니다</p>
       </div>
-      {localError && <p className="mt-3 text-sm font-medium text-red-600">{localError}</p>}
+      {localError && <p className="mt-3 text-sm font-medium text-wrong">{localError}</p>}
     </div>
   )
 }
