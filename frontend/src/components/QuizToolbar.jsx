@@ -5,7 +5,7 @@ const FILTERS = [
 
 export default function QuizToolbar({ filter, onFilterChange, onReset, wrongCount }) {
   return (
-    <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="no-print mb-4 flex items-center justify-between gap-3">
       <div className="flex gap-1.5">
         {FILTERS.map((f) => (
           <button

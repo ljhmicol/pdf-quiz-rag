@@ -16,9 +16,9 @@ function QuotaBadge({ quota }) {
   )
 }
 
-export default function Navbar({ filename, onNewUpload, quota }) {
+export default function Navbar({ filename, onNewUpload, quota, examMode, onToggleExamMode }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-white/80 backdrop-blur-sm">
+    <header className="no-print sticky top-0 z-30 border-b border-line bg-white/80 backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-2">
           <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink text-sm font-bold text-white">
@@ -28,10 +28,29 @@ export default function Navbar({ filename, onNewUpload, quota }) {
         </div>
 
         <div className="flex items-center gap-2.5">
+          {onToggleExamMode && (
+            <button
+              onClick={onToggleExamMode}
+              aria-pressed={examMode}
+              className={[
+                'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
+                examMode
+                  ? 'border-ink bg-ink text-white'
+                  : 'border-line bg-white text-gray-600 hover:border-ink/30',
+              ].join(' ')}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${examMode ? 'bg-white' : 'bg-gray-300'}`}
+              />
+              <span className="hidden sm:inline">시험 모드 (요약 숨기기)</span>
+              <span className="sm:hidden">시험 모드</span>
+            </button>
+          )}
+
           <QuotaBadge quota={quota} />
 
           {filename && (
-            <span className="hidden max-w-[200px] truncate rounded-full border border-line bg-canvas px-3 py-1 text-xs font-medium text-gray-600 md:inline-block">
+            <span className="hidden max-w-[180px] truncate rounded-full border border-line bg-canvas px-3 py-1 text-xs font-medium text-gray-600 lg:inline-block">
               {filename}
             </span>
           )}

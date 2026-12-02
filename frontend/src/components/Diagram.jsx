@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Modal from './Modal.jsx'
 
 let mermaidPromise = null
 
@@ -32,9 +33,10 @@ function loadMermaid() {
 
 let diagramSeq = 0
 
-export default function Diagram({ code }) {
+export default function Diagram({ code, topic }) {
   const [svg, setSvg] = useState('')
   const [failed, setFailed] = useState(false)
+  const [zoomed, setZoomed] = useState(false)
   const idRef = useRef(`examlens-diagram-${(diagramSeq += 1)}`)
 
   useEffect(() => {
@@ -67,8 +69,33 @@ export default function Diagram({ code }) {
   if (!code || failed || !svg) return null
 
   return (
-    <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-white p-3">
-      <div className="[&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: svg }} />
-    </div>
+    <>
+      <button
+        type="button"
+        onClick={() => setZoomed(true)}
+        title="클릭해서 확대"
+        className="group relative mt-3 block w-full cursor-pointer overflow-x-auto rounded-lg border border-line bg-white p-3 text-left transition-colors hover:border-ink/30"
+      >
+        <div
+          className="[&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+        <span className="no-print pointer-events-none absolute bottom-1.5 right-2 rounded-full bg-ink/5 px-2 py-0.5 text-[10px] font-semibold text-gray-400 opacity-0 transition-opacity group-hover:opacity-100">
+          클릭해서 확대
+        </span>
+      </button>
+
+      <Modal
+        open={zoomed}
+        onClose={() => setZoomed(false)}
+        title={topic ? `다이어그램 — ${topic}` : '다이어그램'}
+        maxWidth="max-w-5xl"
+      >
+        <div
+          className="[&_svg]:mx-auto [&_svg]:h-auto [&_svg]:w-full [&_svg]:max-w-full"
+          dangerouslySetInnerHTML={{ __html: svg }}
+        />
+      </Modal>
+    </>
   )
 }

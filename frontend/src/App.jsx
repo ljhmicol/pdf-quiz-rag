@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Navbar from './components/Navbar.jsx'
 import UploadZone from './components/UploadZone.jsx'
 import LoadingSteps from './components/LoadingSteps.jsx'
@@ -6,7 +6,10 @@ import SummaryList from './components/SummaryList.jsx'
 import ProgressCard from './components/ProgressCard.jsx'
 import QuizToolbar from './components/QuizToolbar.jsx'
 import QuestionCard from './components/QuestionCard.jsx'
+import Toast from './components/Toast.jsx'
 import { analyzePdf, fetchQuota } from './api.js'
+import { loadState, saveState, clearState } from './storage.js'
+import { summariesToMarkdown } from './notesMarkdown.js'
 
 function defaultAnswer() {
   return { status: 'unanswered', selected: null, shortText: '', shortRevealed: false, isCorrect: null }
@@ -20,8 +23,26 @@ export default function App() {
   const [filter, setFilter] = useState('all')
   const [answers, setAnswers] = useState({})
   const [quota, setQuota] = useState(null)
+  const [examMode, setExamMode] = useState(false)
+  const [toast, setToast] = useState(null)
 
-  // 남은 무료 횟수는 첫 진입 시 한 번 조회한다. /api/quota는 쿼터를 소모하지 않는다.
+  // 복원이 끝나기 전에는 절대 저장하지 않는다. 그렇지 않으면 초기 빈 상태가
+  // 저장된 작업 내용을 덮어써 버린다.
+  const hydrated = useRef(false)
+
+  // 1) 새로고침 복원: 저장된 분석 결과와 풀이 상태를 되살린다.
+  useEffect(() => {
+    const saved = loadState()
+    if (saved) {
+      setResult(saved.result)
+      setAnswers(saved.answers)
+      setStatus('done')
+    }
+    hydrated.current = true
+  }, [])
+
+  // 2) 남은 무료 횟수는 항상 서버에서 다시 조회한다 -- 저장된 값은 날짜가 바뀌거나
+  //    서버가 재시작되면 낡은 값이 된다. /api/quota는 쿼터를 소모하지 않는다.
   useEffect(() => {
     let cancelled = false
     fetchQuota()
@@ -29,12 +50,19 @@ export default function App() {
         if (!cancelled) setQuota(q)
       })
       .catch(() => {
-        // 조회 실패 시 배지를 숨기기만 하고 업로드는 막지 않는다.
+        // 조회 실패 시 배지만 숨기고 업로드는 막지 않는다.
       })
     return () => {
       cancelled = true
     }
   }, [])
+
+  // 3) 결과/풀이 상태가 바뀌면 자동 저장 (복원 완료 후에만).
+  useEffect(() => {
+    if (!hydrated.current) return
+    if (!result) return
+    saveState({ result, answers })
+  }, [result, answers])
 
   const questions = result?.questions ?? []
   const quotaExhausted = quota ? quota.remaining_quota <= 0 : false
@@ -74,6 +102,8 @@ export default function App() {
     setResult(null)
     setAnswers({})
     setFilter('all')
+    // 새 파일을 올리는 순간이 저장분을 덮어쓰는 유일한 시점이다.
+    clearState()
 
     const stepTimer = setTimeout(() => setLoadingStep(1), 1200)
 
@@ -84,7 +114,6 @@ export default function App() {
       setStatus('done')
     } catch (e) {
       setError(e.message || '알 수 없는 오류가 발생했습니다.')
-      // 429처럼 서버가 남은 횟수를 함께 알려준 경우 배지도 즉시 갱신한다.
       if (e.quota) setQuota(e.quota)
       setStatus('error')
     } finally {
@@ -98,7 +127,23 @@ export default function App() {
     setError('')
     setAnswers({})
     setFilter('all')
+    setExamMode(false)
+    clearState()
   }
+
+  const handleCopyNotes = useCallback(async () => {
+    const md = summariesToMarkdown(result?.summaries, result?.filename)
+    try {
+      await navigator.clipboard.writeText(md)
+      setToast({ kind: 'ok', message: '복사되었습니다' })
+    } catch {
+      setToast({ kind: 'error', message: '복사에 실패했습니다. 브라우저 권한을 확인해 주세요.' })
+    }
+  }, [result])
+
+  const handlePrint = useCallback(() => {
+    window.print()
+  }, [])
 
   return (
     <div className="min-h-full">
@@ -106,6 +151,8 @@ export default function App() {
         filename={status === 'done' ? result?.filename : null}
         onNewUpload={status === 'done' ? handleNewUpload : null}
         quota={quota}
+        examMode={examMode}
+        onToggleExamMode={status === 'done' ? () => setExamMode((v) => !v) : null}
       />
 
       {status !== 'done' && (
@@ -153,14 +200,27 @@ export default function App() {
 
       {status === 'done' && result && (
         <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 md:flex-row md:items-start">
-          {/* 좌측 패널: 진행률 + 주제별 벼락치기 노트 */}
-          <aside className="thin-scrollbar w-full flex-none space-y-4 md:sticky md:top-[76px] md:max-h-[calc(100vh-96px)] md:w-[35%] md:overflow-y-auto md:pb-4">
+          {/* 좌측 패널: 진행률 + 주제별 벼락치기 노트.
+              시험 모드에서는 언마운트하지 않고 숨긴다 -- 토글을 되돌릴 때
+              Mermaid 다이어그램을 전부 다시 렌더링하지 않기 위함이다. */}
+          <aside
+            className={[
+              'thin-scrollbar w-full flex-none space-y-4 md:sticky md:top-[76px] md:max-h-[calc(100vh-96px)] md:overflow-y-auto md:pb-4',
+              examMode ? 'hidden' : 'md:w-[35%]',
+            ].join(' ')}
+          >
             <ProgressCard total={questions.length} completed={completed} accuracy={accuracy} />
-            <SummaryList summaries={result.summaries} />
+            <SummaryList
+              summaries={result.summaries}
+              sessionId={result.session_id}
+              previewPages={result.preview_pages}
+              onCopy={handleCopyNotes}
+              onPrint={handlePrint}
+            />
           </aside>
 
-          {/* 우측 패널: 예상 문제 풀기 */}
-          <section className="min-w-0 flex-1 md:w-[65%]">
+          {/* 우측 패널: 예상 문제 풀기. 시험 모드면 중앙에 넓게 배치된다. */}
+          <section className={examMode ? 'mx-auto min-w-0 w-full max-w-3xl' : 'min-w-0 flex-1 md:w-[65%]'}>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-base font-bold text-ink">예상 문제 풀기</h2>
               {result.mock_mode && (
@@ -169,6 +229,13 @@ export default function App() {
                 </span>
               )}
             </div>
+
+            {/* 시험 모드에서는 좌측 패널이 숨겨지므로 진행률을 이쪽으로 옮겨 보여준다. */}
+            {examMode && (
+              <div className="mb-4">
+                <ProgressCard total={questions.length} completed={completed} accuracy={accuracy} />
+              </div>
+            )}
 
             <QuizToolbar
               filter={filter}
@@ -191,6 +258,8 @@ export default function App() {
           </section>
         </main>
       )}
+
+      <Toast toast={toast} onDone={() => setToast(null)} />
     </div>
   )
 }

@@ -1,19 +1,48 @@
 import Diagram from './Diagram.jsx'
+import SlidePreview from './SlidePreview.jsx'
 
-export default function SummaryList({ summaries }) {
+export default function SummaryList({ summaries, sessionId, previewPages, onCopy, onPrint }) {
   if (!summaries?.length) return null
+
+  const availableFor = (s) => {
+    const pages = []
+    for (let p = s.page_start; p <= s.page_end; p += 1) {
+      if (!previewPages || previewPages.includes(p)) pages.push(p)
+    }
+    return pages
+  }
 
   return (
     <section>
-      <h2 className="mb-3 text-sm font-bold text-ink">주제별 벼락치기 노트</h2>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-ink">주제별 벼락치기 노트</h2>
+        <div className="no-print flex gap-1.5">
+          <button
+            onClick={onCopy}
+            className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-600 transition-colors hover:border-ink/30 hover:text-ink"
+          >
+            노트 복사
+          </button>
+          <button
+            onClick={onPrint}
+            className="rounded-full border border-line bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-600 transition-colors hover:border-ink/30 hover:text-ink"
+          >
+            인쇄 / PDF 저장
+          </button>
+        </div>
+      </div>
+
       <div className="space-y-3">
         {summaries.map((s, i) => (
           <article key={i} className="rounded-xl border border-line bg-white p-4">
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-[13.5px] font-bold leading-snug text-ink">{s.topic}</h3>
-              <span className="mt-0.5 whitespace-nowrap rounded-full border border-line bg-canvas px-2 py-0.5 text-[11px] font-semibold text-gray-500">
-                {s.pages}
-              </span>
+              <div className="flex flex-none items-center gap-1.5">
+                <span className="whitespace-nowrap rounded-full border border-line bg-canvas px-2 py-0.5 text-[11px] font-semibold text-gray-500">
+                  {s.pages}
+                </span>
+                <SlidePreview sessionId={sessionId} pages={availableFor(s)} label={s.topic} />
+              </div>
             </div>
 
             <ul className="mt-2.5 space-y-1.5">
@@ -25,7 +54,7 @@ export default function SummaryList({ summaries }) {
               ))}
             </ul>
 
-            {s.diagram && <Diagram code={s.diagram} />}
+            {s.diagram && <Diagram code={s.diagram} topic={s.topic} />}
 
             {s.exam_tip && (
               <div className="mt-3 rounded-lg bg-canvas px-3 py-2.5">

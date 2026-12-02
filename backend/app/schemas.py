@@ -36,6 +36,12 @@ class AnalyzeResponse(BaseModel):
     mock_mode: bool = False
     remaining_quota: int = Field(..., description="오늘 남은 무료 생성 횟수")
     daily_limit: int = Field(..., description="하루 무료 생성 한도")
+    session_id: str = Field(
+        ..., description="원본 슬라이드 이미지 조회용 세션 id (서버 메모리 캐시, 재시작 시 만료)"
+    )
+    preview_pages: list[int] = Field(
+        default_factory=list, description="이 세션에서 원본 슬라이드를 볼 수 있는 페이지 번호 목록"
+    )
 
 
 class QuotaResponse(BaseModel):

@@ -64,6 +64,8 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
 
 - `rate_limit.py`: IP 기준 **하루 3회**(`DAILY_LIMIT`) 요청 제한 미들웨어. 날짜가 바뀌면 자동 리셋. `/api/analyze`에만 적용하고, `/health`와 `/api/quota`는 제외한다 — 남은 횟수를 조회하는 것만으로 무료 횟수가 깎이면 안 되기 때문이다.
 - 카운터는 미들웨어 인스턴스가 아니라 모듈 레벨 `quota_store`(`QuotaStore`)에 두어, 미들웨어가 집행하는 수치와 `GET /api/quota` / 분석 응답의 `remaining_quota`가 같은 출처를 보게 했다.
+- 원본 슬라이드 이미지는 분석 시점에 요약이 참조하는 페이지만 110 DPI JPEG로 렌더링해 **서버 메모리**에 담고(`page_images.py`), 세션당 최대 15페이지 · 최근 20개 세션만 LRU로 유지한다. 프론트엔드는 `localStorage`에 이미지 바이너리를 넣지 않고 `session_id`만 저장하므로 저장 용량 한도에 걸리지 않는다. 서버가 재시작되면 세션이 사라지고, 이미지 API는 404 + "세션이 만료되어 원본 슬라이드를 볼 수 없습니다"로 응답한다.
+- `/api/sessions/{id}/pages/{n}`은 쿼터를 소모하지 않는다. 또한 `StreamingResponse`가 아니라 평범한 `Response`로 JPEG를 반환한다 — `BaseHTTPMiddleware`가 스트리밍 본문을 버퍼링하며 깨뜨리는 문제를 피하기 위함이다.
 - 업로드 용량은 `Content-Length` 헤더를 신뢰하지 않고, 스트림을 직접 읽으며 누적 바이트 수가 10MB(`MAX_UPLOAD_MB`)를 넘는 즉시 끊는다.
 - MOCK_MODE에서는 LLM API를 전혀 호출하지 않아 개발/데모 중 비용이 0원이다.
 
@@ -74,6 +76,11 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
 - 주제별 벼락치기 노트 카드: 주제명 + 페이지 범위 배지 + 상세 불릿(개념/원리/비교) + Mermaid 다이어그램 + '출제 포인트' 박스 + 검증 실패 경고
 - 인터랙티브 퀴즈: 객관식 보기 즉시 채점, OX 버튼 즉시 채점, 서술형 모범답안 확인 후 자가 채점, [전체/틀린 문제만] 필터 + 다시 풀기
 - 남은 무료 횟수 배지(`무료 2/3회 남음`), 0회면 업로드 비활성화 + 안내 메시지
+- **새로고침 복원**: 분석 결과와 풀이 상태(선택한 답/정답 여부/서술형 입력)를 `localStorage`에 자동 저장해 F5에도 그대로 복원. 덮어쓰기는 '새 PDF 업로드' 또는 명시적 초기화 때만 일어난다.
+- **다이어그램 확대**: 요약 카드의 Mermaid에 호버 시 '클릭해서 확대' 힌트, 클릭하면 모달로 크게 보기 (ESC/바깥 클릭으로 닫힘)
+- **원본 슬라이드 미리보기**: 페이지 배지 옆 `원본 슬라이드` 버튼 → 해당 PDF 페이지를 JPEG로 모달 표시. 그림·표가 많아 텍스트만으로 부족한 슬라이드를 원본으로 확인할 수 있다.
+- **시험 모드**: 좌측 요약 패널을 숨기고 문제 풀이 패널을 중앙에 넓게 배치 (진행률 카드는 우측으로 이동)
+- **노트 복사 / 인쇄**: 노션에 바로 붙여넣기 좋은 마크다운으로 클립보드 복사(+토스트 알림), `window.print()` + `@media print`로 조작용 UI를 뺀 인쇄/PDF 저장
 - 에러 처리: PDF가 아닌 파일, 10MB 초과, 텍스트 추출 실패(스캔 이미지 PDF 등), 429 한도 초과를 모두 사용자 친화적 메시지로 표시
 
 ## 디렉토리 구조
@@ -81,7 +88,8 @@ GitHub: https://github.com/ljhmicol/pdf-quiz-rag
 ```
 backend/
   app/
-    main.py          FastAPI 앱, /health, /api/quota, /api/analyze
+    main.py          FastAPI 앱, /health, /api/quota, /api/analyze,
+                     /api/sessions/{id}/pages/{n}
     config.py        .env 기반 설정
     pdf_utils.py      PyMuPDF 페이지별 텍스트 추출
     chunking.py       페이지 경계 유지 청킹 + 안내성 페이지(표지/목차/참고문헌) 필터링
@@ -90,6 +98,7 @@ backend/
     verify.py          근거 문장 원문 대조 검증
     rate_limit.py       IP 일일 요청 제한 미들웨어 + 공용 QuotaStore
     mermaid.py          LLM이 만든 Mermaid 코드의 서버측 문법 검증/차단
+    page_images.py      원본 슬라이드 JPEG 렌더링 + LRU 세션 캐시(최근 20개)
     schemas.py          Pydantic 응답 스키마
   requirements.txt
   .env.example
@@ -97,8 +106,10 @@ frontend/
   src/
     App.jsx
     api.js
+    storage.js         localStorage 저장/복원 (이미지 없이 session_id만)
+    notesMarkdown.js   노트 -> 마크다운 변환
     components/ (Navbar, UploadZone, LoadingSteps, ProgressCard, SummaryList,
-                 Diagram, QuizToolbar, QuestionCard)
+                 Diagram, SlidePreview, Modal, Toast, QuizToolbar, QuestionCard)
 ```
 
 ## 로컬 실행
@@ -138,6 +149,15 @@ cd frontend; npm run dev
   - **실제 Gemini 호출**: `summaries` 5건이 `p.1~3 / p.4~5 / p.6 / p.7~8 / p.9~10`으로 문서 전체에 분산, `key_points`는 전부 3개이고 복잡도·트레이드오프를 담은 상세 불릿으로 생성됨, 다이어그램은 2건만 생성되고 3건은 `null`, 전부 `verified:true`, `remaining_quota` 2/3 정상 반영.
   - 실제 생성된 Mermaid 코드 2건을 `mermaid.parse()`로 재검증 — 문법 통과 확인(의도적으로 깨뜨린 코드만 `Parse error on line 2`로 분리됨).
   - `frontend`: `npm run build` 에러 없음(mermaid는 동적 import라 메인 번들 240kB 유지, 청크 크기 경고만 발생).
+
+- **사용성 업그레이드 검증** (localStorage / 다이어그램 모달 / 원본 슬라이드 / 시험 모드 / 노트 복사·인쇄):
+  - `PageImageCache` LRU 단위 테스트: 최근 읽은 세션은 유지되고 가장 오래 안 쓴 세션이 축출됨, 없는 세션/페이지는 `None` 반환 확인.
+  - 이미지 API: `GET /api/sessions/{id}/pages/1` → 200 `image/jpeg` 29,445 bytes, JPEG 매직바이트(`FF D8 FF`)·트레일러(`FF D9`) 정상. 존재하지 않는 세션 → 404 "세션이 만료되어 원본 슬라이드를 볼 수 없습니다.", 세션에 없는 페이지 → 404(다른 메시지). 이미지 조회를 반복해도 `/api/quota`는 변화 없음(쿼터 비소모) 확인.
+  - Vite 프록시 경유로도 동일하게 200 + 유효한 JPEG 통과 — 평범한 `Response` 선택이 `BaseHTTPMiddleware`와 충돌하지 않음을 확인.
+  - `storage.js` 가드 11케이스 통과: 정상 라운드트립, `session_id`만 저장(이미지 바이너리 없음), 깨진 JSON·버전 불일치·`questions`가 배열 아님·빈 `questions`·`summaries`가 배열 아님은 모두 `null`로 떨어져 저장분을 무시함.
+  - `notesMarkdown.js`: H1 + 주제별 `##` 4개(summaries 수와 일치) + `p.1~2` 코드 배지 + ```mermaid 펜스 + `> **출제 포인트**` 인용 + 불릿 12개 생성 확인.
+  - `frontend`: `npm run build` 에러 없음, dev 서버에서 신규 모듈 9개 전부 200으로 트랜스폼, `@media print`의 `no-print`가 CSS에 컴파일됨.
+  - **브라우저에서 직접 확인하지 못한 항목**: 모달의 ESC/바깥 클릭 동작, F5 복원 체감, 인쇄 미리보기 레이아웃, 클립보드 복사 토스트 — 로직 단위로는 검증했지만 실제 렌더링은 브라우저 확인이 필요하다.
 
 ## 환경변수 (`backend/.env`)
 

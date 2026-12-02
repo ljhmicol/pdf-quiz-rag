@@ -1,7 +1,9 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from .config import settings
+from .page_images import page_image_cache, render_pages
 from .rate_limit import DailyIpRateLimitMiddleware, quota_store, client_ip
 from .pdf_utils import extract_pages, PdfExtractionError
 from .chunking import chunk_pages
@@ -38,6 +40,27 @@ async def quota(request: Request):
         remaining_quota=quota_store.remaining(ip),
         daily_limit=settings.DAILY_LIMIT,
         used=quota_store.used(ip),
+    )
+
+
+@app.get("/api/sessions/{session_id}/pages/{page_num}")
+async def session_page_image(session_id: str, page_num: int):
+    """분석 당시 캐싱해둔 원본 슬라이드 JPEG. 쿼터를 소모하지 않는다.
+
+    StreamingResponse가 아니라 평범한 Response로 돌려준다 -- BaseHTTPMiddleware가
+    스트리밍 본문을 버퍼링하면서 깨뜨리는 문제를 피하기 위함이다."""
+    jpeg = page_image_cache.get(session_id, page_num)
+    if jpeg is None:
+        if not page_image_cache.has_session(session_id):
+            raise HTTPException(
+                status_code=404, detail="세션이 만료되어 원본 슬라이드를 볼 수 없습니다."
+            )
+        raise HTTPException(status_code=404, detail="해당 페이지의 원본 슬라이드가 없습니다.")
+
+    return Response(
+        content=jpeg,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
     )
 
 
@@ -150,6 +173,12 @@ async def analyze(request: Request, file: UploadFile = File(...)):
     if not question_items:
         raise HTTPException(status_code=502, detail="생성된 문제가 없습니다. 다시 시도해주세요.")
 
+    # 요약 카드가 참조하는 페이지만 이미지로 렌더링해 세션 캐시에 넣는다.
+    # pdf_bytes는 이 핸들러를 벗어나면 사라지므로 반드시 여기서 처리해야 한다.
+    wanted_pages = sorted({p for s in summary_items for p in range(s.page_start, s.page_end + 1)})
+    images = render_pages(pdf_bytes, wanted_pages)
+    session_id = page_image_cache.put(images)
+
     return AnalyzeResponse(
         filename=filename,
         page_count=len(pages),
@@ -158,4 +187,6 @@ async def analyze(request: Request, file: UploadFile = File(...)):
         mock_mode=settings.MOCK_MODE,
         remaining_quota=quota_store.remaining(client_ip(request)),
         daily_limit=settings.DAILY_LIMIT,
+        session_id=session_id,
+        preview_pages=sorted(images.keys()),
     )

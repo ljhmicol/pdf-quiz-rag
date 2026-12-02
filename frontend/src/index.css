@@ -32,3 +32,42 @@ body {
 .thin-scrollbar::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* 인쇄 / PDF 저장: 네비게이션 바와 버튼 등 조작용 UI는 모두 숨기고
+   노트 본문만 깔끔하게 한 장으로 흐르게 한다. */
+@media print {
+  .no-print,
+  .no-print * {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
+  }
+
+  /* 화면용 2단 레이아웃과 내부 스크롤을 해제해 전체 내용이 인쇄되게 한다. */
+  main {
+    display: block !important;
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  aside {
+    position: static !important;
+    width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  article {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* 인쇄물에서는 그림자/블러가 지저분하게 나오므로 제거 */
+  * {
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+  }
+}
