@@ -4,6 +4,8 @@
 예상 문제(객관식/OX/서술형) 10개를 생성해주는 1인 사이드 프로젝트용 RAG 학습 도우미.
 로그인/회원가입/결제 없이 바로 업로드 → 결과 확인까지 되는 단일 화면 MVP.
 
+GitHub: https://github.com/ljhmicol/pdf-quiz-rag
+
 ## 아키텍처
 
 ```
