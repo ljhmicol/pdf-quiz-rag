@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import Modal from './Modal.jsx'
+import { apiUrl } from '../api.js'
 
 /** 요약 카드의 '원본 슬라이드' 버튼 + 모달.
  *  이미지 바이너리는 localStorage에 넣지 않고, sessionId로 매번 서버에서 받아온다.
@@ -21,7 +22,7 @@ export default function SlidePreview({ sessionId, pages, label }) {
 
     // fetch로 먼저 상태코드를 확인한다. <img onError>만으로는 만료(404)와
     // 다른 실패를 구분해 안내 문구를 띄울 수 없다.
-    fetch(`/api/sessions/${sessionId}/pages/${pageNum}`)
+    fetch(apiUrl(`/api/sessions/${sessionId}/pages/${pageNum}`))
       .then(async (res) => {
         if (cancelled) return
         if (!res.ok) {
@@ -86,7 +87,7 @@ export default function SlidePreview({ sessionId, pages, label }) {
               </div>
             )}
             <img
-              src={`/api/sessions/${sessionId}/pages/${pageNum}`}
+              src={apiUrl(`/api/sessions/${sessionId}/pages/${pageNum}`)}
               alt={`원본 슬라이드 p.${pageNum}`}
               className={`mx-auto w-full rounded-lg border border-line ${state === 'ready' ? '' : 'hidden'}`}
             />

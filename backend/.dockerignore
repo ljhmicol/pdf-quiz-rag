@@ -1,0 +1,25 @@
+# 가상환경은 Windows 바이너리라 리눅스 이미지에서 쓸 수도 없고 용량만 수백 MB 늘린다.
+venv/
+.venv/
+
+# 시크릿은 절대 이미지에 굽지 않는다. 운영 값은 fly secrets로 주입한다.
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 로컬 테스트 산출물
+*.pdf
+*.jpg
+*.jpeg
+test_*.py
+build_test_pdf.py
+
+.pytest_cache/
+.mypy_cache/
+.git/
+.gitignore

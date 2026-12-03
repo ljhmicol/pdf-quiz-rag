@@ -168,6 +168,54 @@ cd frontend; npm run dev
   - **원래 버그 재현 후 수정 확인**: `GEMINI_MODEL`을 없는 모델로 지정해 LLM 실패(502)를 유도 → 수정 전에는 1회가 차감됐으나 수정 후 `used:0` 유지.
   - 한도 자체는 그대로: 3회 연속 200 이후 4·5번째 요청 429, 429가 환불을 유발해 한도가 풀리는 일도 없음.
 
+## 배포 (Fly.io + Vercel)
+
+백엔드는 Fly.io(도쿄 `nrt`), 프론트엔드는 Vercel에 올린다.
+
+### 백엔드 — Fly.io
+
+```powershell
+cd backend
+fly launch --no-deploy            # fly.toml이 이미 있으므로 그대로 쓰기를 선택
+fly secrets set GEMINI_API_KEY=발급받은키 MOCK_MODE=false ALLOWED_ORIGINS=https://내앱.vercel.app
+fly deploy
+```
+
+- `Dockerfile`은 `python:3.12-slim` 기반이다. PyMuPDF는 manylinux 휠에 MuPDF가 포함돼 있어 별도 시스템 패키지가 필요 없다.
+- 컨테이너는 반드시 `0.0.0.0:8000`에 바인딩한다 — `127.0.0.1`로 두면 Fly 프록시가 접근하지 못해 헬스체크가 조용히 실패한다.
+- `.dockerignore`가 `venv/`와 `.env`를 제외한다. 가상환경은 Windows 바이너리라 리눅스 이미지에서 쓸 수도 없고, 시크릿은 이미지에 굽지 않고 `fly secrets`로 주입한다.
+- `auto_stop_machines` + `min_machines_running = 0`이라 요청이 없으면 머신이 자고, 요청이 오면 깨어난다.
+
+### 프론트엔드 — Vercel
+
+저장소를 Vercel에 연결하고 **Root Directory를 `frontend`로** 지정한 뒤, 환경변수 한 줄만 넣으면 된다.
+
+```
+VITE_API_BASE_URL=https://내앱.fly.dev
+```
+
+- 모든 API 호출(`analyze`, `quota`, 원본 슬라이드 `fetch`와 `<img src>` 포함)이 `api.js`의 `apiUrl()`을 거친다. 값이 비어 있으면 상대 경로가 되어 로컬 Vite 프록시가 그대로 동작하므로, 로컬 개발은 설정 없이 기존과 똑같다.
+- Vercel 프리뷰 배포는 푸시마다 도메인이 바뀌어 `ALLOWED_ORIGINS` 고정 목록으로는 CORS에 막힌다. 프리뷰까지 열려면 백엔드에 `ALLOWED_ORIGIN_REGEX=https://.*\.vercel\.app`를 설정한다.
+
+### 프록시 뒤에서의 요청 제한
+
+Fly 프록시 뒤에서는 TCP 피어가 항상 프록시라, 그대로 쓰면 모든 사용자가 하루 3회를 공유해 버린다. 그래서 `TRUST_PROXY=true`(fly.toml에서 자동 설정)일 때만 클라이언트 IP 헤더를 본다.
+
+- `Fly-Client-IP`를 우선 쓴다. Fly가 직접 채우는 단일 값이라 클라이언트가 끼어들 수 없다.
+- `X-Forwarded-For`를 쓸 때는 맨 앞이 아니라 **맨 뒤** 항목을 쓴다. 이 헤더는 '클라이언트가 보낸 값 + 프록시가 덧붙인 실제 피어' 형태라 앞쪽은 전부 위조 가능하다. 흔히 보는 "첫 번째 항목을 써라"는 조언을 그대로 따르면 누구나 가짜 IP를 끼워넣어 한도를 무한히 늘릴 수 있다.
+- 로컬에서는 `TRUST_PROXY=false`라 헤더를 아예 무시한다.
+
+### 배포 환경에서 알아둘 점
+
+쿼터 카운터와 원본 슬라이드 세션 캐시는 둘 다 **프로세스 메모리**에 있다. `min_machines_running = 0`이라 유휴 상태에서 머신이 잠들면 둘 다 초기화된다. 즉 운영에서는 "하루 3회"가 사실상 "머신이 깨어 있는 동안 3회"로 동작하고, 잠든 뒤에는 이전 세션의 원본 슬라이드가 만료되어 404 안내가 뜬다(이미 처리된 경로라 화면이 깨지지는 않는다). 영속이 필요해지면 Redis 같은 외부 저장소로 옮겨야 한다.
+
+- **배포 설정 검증**:
+  - `client_ip()` 단위 테스트 7케이스 통과: `TRUST_PROXY=false`면 위조된 `X-Forwarded-For`/`Fly-Client-IP`를 무시하고 피어 IP 사용, `true`면 `Fly-Client-IP` 우선, XFF는 **마지막** 항목 사용, 헤더 없음/빈 값은 피어로 폴백.
+  - 실서버 통합 테스트(`TRUST_PROXY=true`): 한 IP가 3회를 소진한 뒤 `X-Forwarded-For: 9.9.9.9, 203.0.113.9`처럼 앞에 가짜 IP를 끼워 보내도 **429**(우회 실패), 반면 말단 IP가 다른 진짜 사용자는 정상적으로 3회를 보유.
+  - 프론트엔드: `grep -rn "['\"\`]/api/" src/` 결과가 전부 `apiUrl(...)` 경유임을 확인(하드코딩 경로 0건, `<img src>` 포함 4곳).
+  - `npm run build` 2회 모두 에러 없음 — 환경변수 없이 빌드하면 상대 경로 유지, `VITE_API_BASE_URL`을 주면 번들에 절대 URL이 실제로 박히는 것까지 확인.
+  - 도커 이미지 빌드 자체는 로컬에 Docker가 없어 실행하지 못했다. `fly deploy` 시 처음 빌드된다.
+
 ## 환경변수 (`backend/.env`)
 
 | 변수 | 설명 | 기본값 |

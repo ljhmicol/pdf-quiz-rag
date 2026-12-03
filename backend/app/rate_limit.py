@@ -57,7 +57,30 @@ quota_store = QuotaStore()
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """요청자의 실제 IP.
+
+    프록시 뒤(Fly.io)에서는 TCP 피어가 항상 프록시라서 그대로 쓰면 모든 사용자가
+    한 바구니를 공유해 버린다. 그렇다고 헤더를 무조건 믿으면 반대로 누구나
+    X-Forwarded-For를 위조해 IP당 한도를 무한히 늘릴 수 있다. 그래서
+    settings.TRUST_PROXY가 켜져 있을 때만 헤더를 본다.
+
+    X-Forwarded-For는 '클라이언트가 보낸 값 + 프록시가 덧붙인 실제 피어' 형태라
+    맨 앞이 아니라 **맨 뒤** 항목을 쓴다. 앞쪽은 전부 위조 가능한 값이다.
+    Fly-Client-IP는 Fly가 직접 채우는 단일 값이라 더 안전해서 우선한다."""
+    peer = request.client.host if request.client else "unknown"
+    if not settings.TRUST_PROXY:
+        return peer
+
+    fly_ip = (request.headers.get("fly-client-ip") or "").strip()
+    if fly_ip:
+        return fly_ip
+
+    xff = request.headers.get("x-forwarded-for") or ""
+    parts = [p.strip() for p in xff.split(",") if p.strip()]
+    if parts:
+        return parts[-1]
+
+    return peer
 
 
 class DailyIpRateLimitMiddleware(BaseHTTPMiddleware):

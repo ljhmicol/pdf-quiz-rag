@@ -39,6 +39,13 @@ class Settings:
     ALLOWED_ORIGINS: list[str] = [
         o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()
     ]
+    # Vercel은 푸시마다 프리뷰 도메인이 새로 생기므로, 고정 목록만으로는 프리뷰가 CORS에
+    # 막힌다. 프리뷰도 허용하려면 정규식을 지정한다 (예: https://.*\.vercel\.app).
+    ALLOWED_ORIGIN_REGEX: str | None = os.getenv("ALLOWED_ORIGIN_REGEX", "").strip() or None
+
+    # 프록시(Fly.io) 뒤에서만 클라이언트 IP 헤더를 신뢰한다. 로컬에서는 꺼 두어야
+    # 누구나 X-Forwarded-For를 위조해 요청 한도를 우회하는 일을 막을 수 있다.
+    TRUST_PROXY: bool = _bool("TRUST_PROXY", default=False)
 
 
 settings = Settings()

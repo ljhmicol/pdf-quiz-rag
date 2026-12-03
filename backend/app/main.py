@@ -18,7 +18,10 @@ app = FastAPI(title="PDF Quiz RAG MVP", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_origin_regex=settings.ALLOWED_ORIGIN_REGEX,
+    # 이 API는 쿠키나 인증 헤더를 쓰지 않는다. credentials를 켜 두면 브라우저가
+    # ALLOWED_ORIGINS="*" 조합을 거부해 버리므로 꺼 두는 쪽이 안전하다.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

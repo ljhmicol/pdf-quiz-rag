@@ -1,0 +1,40 @@
+# Fly.io 배포 설정.
+# 앱 이름은 `fly launch` 때 정해지며, 다르게 지었다면 아래 app 값을 바꾸면 된다.
+app = "examlens-api"
+primary_region = "nrt"   # 도쿄
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  # 프록시 뒤에서만 Fly-Client-IP / X-Forwarded-For를 신뢰한다.
+  TRUST_PROXY = "true"
+  PORT = "8000"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+
+  # 요청이 없으면 머신을 재우고, 요청이 오면 자동으로 깨운다.
+  # min_machines_running = 0 이라 유휴 상태에서는 비용이 들지 않는다.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 40
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[checks.health]
+  type = "http"
+  port = 8000
+  path = "/health"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "10s"
