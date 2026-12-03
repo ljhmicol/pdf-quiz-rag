@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Analytics } from '@vercel/analytics/react'
 import Navbar from './components/Navbar.jsx'
 import UploadZone from './components/UploadZone.jsx'
 import LoadingSteps from './components/LoadingSteps.jsx'
@@ -7,7 +8,8 @@ import ProgressCard from './components/ProgressCard.jsx'
 import QuizToolbar from './components/QuizToolbar.jsx'
 import QuestionCard from './components/QuestionCard.jsx'
 import Toast from './components/Toast.jsx'
-import { analyzePdf, fetchQuota } from './api.js'
+import FeedbackModal from './components/FeedbackModal.jsx'
+import { analyzePdf, fetchQuota, submitWaitlist } from './api.js'
 import { loadState, saveState, clearState } from './storage.js'
 import { summariesToMarkdown } from './notesMarkdown.js'
 
@@ -25,6 +27,10 @@ export default function App() {
   const [quota, setQuota] = useState(null)
   const [examMode, setExamMode] = useState(false)
   const [toast, setToast] = useState(null)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [waitlistContact, setWaitlistContact] = useState('')
+  const [waitlistSent, setWaitlistSent] = useState(false)
+  const [waitlistSending, setWaitlistSending] = useState(false)
 
   // 복원이 끝나기 전에는 절대 저장하지 않는다. 그렇지 않으면 초기 빈 상태가
   // 저장된 작업 내용을 덮어써 버린다.
@@ -145,8 +151,23 @@ export default function App() {
     window.print()
   }, [])
 
+  const handleWaitlistSubmit = async () => {
+    if (waitlistSending || waitlistSent) return
+    setWaitlistSending(true)
+    try {
+      await submitWaitlist(waitlistContact.trim())
+      setWaitlistSent(true)
+      setToast({ kind: 'ok', message: '알림 신청이 접수되었습니다' })
+    } catch {
+      setToast({ kind: 'error', message: '신청에 실패했습니다. 다시 시도해 주세요.' })
+    } finally {
+      setWaitlistSending(false)
+    }
+  }
+
   return (
     <div className="min-h-full">
+      <Analytics />
       <Navbar
         filename={status === 'done' ? result?.filename : null}
         onNewUpload={status === 'done' ? handleNewUpload : null}
@@ -175,6 +196,37 @@ export default function App() {
                     오늘 무료 생성 횟수({quota.daily_limit}회)를 모두 사용했습니다.
                   </p>
                   <p className="mt-0.5 text-[13px] text-red-700">내일 다시 이용할 수 있어요.</p>
+
+                  <div className="no-print mt-3 border-t border-wrong-border pt-3">
+                    {waitlistSent ? (
+                      <p className="text-[13px] font-semibold text-red-800">
+                        신청 완료! 출시되면 알려드릴게요 🙌
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-[13px] font-semibold text-red-800">
+                          시험 기간 무제한 패스(출시 예정) 알림 받기
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                          <input
+                            type="text"
+                            value={waitlistContact}
+                            onChange={(e) => setWaitlistContact(e.target.value.slice(0, 200))}
+                            placeholder="이메일 또는 연락처 (선택)"
+                            className="min-w-0 flex-1 rounded-lg border border-wrong-border bg-white px-3 py-2 text-[13px] text-ink placeholder:text-gray-400 focus:border-ink focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleWaitlistSubmit}
+                            disabled={waitlistSending}
+                            className="flex-none rounded-lg bg-ink px-3 py-2 text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                          >
+                            {waitlistSending ? '전송 중...' : '알림 받기'}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
               )}
               <UploadZone onFile={handleFile} disabled={quotaExhausted} />
@@ -258,6 +310,28 @@ export default function App() {
           </section>
         </main>
       )}
+
+      <footer className="no-print mx-auto max-w-6xl px-4 py-6 text-center">
+        <button
+          type="button"
+          onClick={() => setFeedbackOpen(true)}
+          className="text-[12.5px] font-semibold text-gray-400 underline-offset-2 transition-colors hover:text-ink hover:underline"
+        >
+          의견 보내기
+        </button>
+      </footer>
+
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        onSubmitted={(ok) =>
+          setToast(
+            ok
+              ? { kind: 'ok', message: '의견이 전달되었습니다. 감사합니다!' }
+              : { kind: 'error', message: '전송에 실패했습니다. 다시 시도해 주세요.' },
+          )
+        }
+      />
 
       <Toast toast={toast} onDone={() => setToast(null)} />
     </div>

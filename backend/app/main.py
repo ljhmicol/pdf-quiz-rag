@@ -1,7 +1,10 @@
+import secrets
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
+from .admin_store import feedback_store, waitlist_store, stats_store, notify_discord
 from .config import settings
 from .page_images import page_image_cache, render_pages
 from .rate_limit import DailyIpRateLimitMiddleware, quota_store, client_ip
@@ -11,7 +14,15 @@ from .retrieval import select_context_chunks
 from .llm import generate_summary_and_questions
 from .verify import verify_citation
 from .mermaid import sanitize_mermaid
-from .schemas import AnalyzeResponse, SummaryTopic, QuestionItem, QuotaResponse
+from .schemas import (
+    AnalyzeResponse,
+    SummaryTopic,
+    QuestionItem,
+    QuotaResponse,
+    FeedbackRequest,
+    WaitlistRequest,
+    AdminStatsResponse,
+)
 
 app = FastAPI(title="PDF Quiz RAG MVP", version="1.0.0")
 
@@ -64,6 +75,38 @@ async def session_page_image(session_id: str, page_num: int):
         content=jpeg,
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@app.post("/api/feedback")
+async def submit_feedback(payload: FeedbackRequest):
+    """쿼터를 소모하지 않는다 (의견 제출이 무료 생성 횟수를 깎으면 안 된다)."""
+    item = feedback_store.add(payload.satisfaction, payload.message.strip())
+    await notify_discord(payload.satisfaction, payload.message.strip())
+    return {"ok": True, "created_at": item["created_at"]}
+
+
+@app.post("/api/waitlist")
+async def submit_waitlist(payload: WaitlistRequest):
+    item = waitlist_store.add(payload.contact.strip())
+    return {"ok": True, "created_at": item["created_at"]}
+
+
+@app.get("/api/admin/stats", response_model=AdminStatsResponse)
+async def admin_stats(request: Request):
+    """X-Admin-Key가 ADMIN_SECRET과 일치할 때만 응답한다.
+    ADMIN_SECRET이 비어있으면(미설정) 무조건 404 -- 빈 문자열끼리 비교해 통과하는
+    사고를 막기 위함. 키가 틀렸을 때도 401이 아니라 404라, 엔드포인트 존재 여부를
+    외부에 노출하지 않는다."""
+    provided = request.headers.get("x-admin-key", "")
+    if not settings.ADMIN_SECRET or not secrets.compare_digest(provided, settings.ADMIN_SECRET):
+        raise HTTPException(status_code=404)
+
+    snap = stats_store.snapshot()
+    return AdminStatsResponse(
+        **snap,
+        feedback=feedback_store.recent(),
+        waitlist=waitlist_store.recent(),
     )
 
 

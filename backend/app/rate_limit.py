@@ -13,6 +13,7 @@ import datetime
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from .admin_store import stats_store
 from .config import settings
 
 # 쿼터를 소모하는 경로. /api/quota는 조회만 하므로 여기에 넣지 않는다
@@ -92,6 +93,7 @@ class DailyIpRateLimitMiddleware(BaseHTTPMiddleware):
         # 들어올 때 1회를 '예약'한다. 요청 처리 중에 차감이 끝나 있어야 동시에 들어온
         # 요청들이 한도 검사를 모두 통과해 LLM을 초과 호출하는 일을 막을 수 있다.
         if not quota_store.consume(ip):
+            stats_store.record_analyze_attempt(ip, 429)
             return JSONResponse(
                 status_code=429,
                 content={
@@ -106,6 +108,7 @@ class DailyIpRateLimitMiddleware(BaseHTTPMiddleware):
         except Exception:
             # 핸들러가 터진 경우에도 사용자의 무료 횟수를 깎지 않는다.
             quota_store.refund(ip)
+            stats_store.record_analyze_attempt(ip, 500)
             raise
 
         # 생성에 성공한 요청만 무료 횟수를 소모한다. LLM 오류(502)는 물론,
@@ -114,4 +117,5 @@ class DailyIpRateLimitMiddleware(BaseHTTPMiddleware):
         if response.status_code >= 400:
             quota_store.refund(ip)
 
+        stats_store.record_analyze_attempt(ip, response.status_code)
         return response

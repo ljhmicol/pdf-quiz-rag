@@ -47,5 +47,11 @@ class Settings:
     # 누구나 X-Forwarded-For를 위조해 요청 한도를 우회하는 일을 막을 수 있다.
     TRUST_PROXY: bool = _bool("TRUST_PROXY", default=False)
 
+    # 비워두면 기능이 꺼진다: 피드백이 와도 디스코드 알림을 보내지 않는다.
+    DISCORD_WEBHOOK_URL: str = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
+
+    # 비워두면 /api/admin/stats 자체를 404로 막는다 (빈 문자열끼리 비교해 통과하는 사고 방지).
+    ADMIN_SECRET: str = os.getenv("ADMIN_SECRET", "").strip()
+
 
 settings = Settings()

@@ -52,3 +52,32 @@ class QuotaResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class FeedbackRequest(BaseModel):
+    satisfaction: Literal["good", "bad"] = Field(..., description="좋아요/아쉬워요")
+    message: str = Field(default="", max_length=1000, description="자유 의견 (버그/제안 등)")
+
+
+class FeedbackItem(BaseModel):
+    satisfaction: Literal["good", "bad"]
+    message: str
+    created_at: str
+
+
+class WaitlistRequest(BaseModel):
+    contact: str = Field(default="", max_length=200, description="이메일 또는 연락처 (선택)")
+
+
+class WaitlistItem(BaseModel):
+    contact: str
+    created_at: str
+
+
+class AdminStatsResponse(BaseModel):
+    date: str
+    analyze_count: int = Field(..., description="오늘 분석 성공 횟수")
+    unique_ip_count: int = Field(..., description="오늘 분석을 시도한 고유 IP 수")
+    error_count: int = Field(..., description="오늘 /api/analyze 에러 응답 수 (429 포함)")
+    feedback: list[FeedbackItem]
+    waitlist: list[WaitlistItem]

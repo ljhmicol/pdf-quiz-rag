@@ -41,3 +41,23 @@ export async function fetchQuota() {
   if (!res.ok) throw await readError(res)
   return res.json()
 }
+
+export async function submitFeedback(satisfaction, message) {
+  const res = await fetch(apiUrl('/api/feedback'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ satisfaction, message }),
+  })
+  if (!res.ok) throw await readError(res)
+  return res.json()
+}
+
+export async function submitWaitlist(contact) {
+  const res = await fetch(apiUrl('/api/waitlist'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contact }),
+  })
+  if (!res.ok) throw await readError(res)
+  return res.json()
+}
