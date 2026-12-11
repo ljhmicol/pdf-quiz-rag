@@ -37,14 +37,21 @@ body {
    printMode와 일치하는 것 하나만 보인다 (App.jsx의 printMode 상태 참고). */
 .print-sheet {
   display: none;
+  /* @page margin을 0으로 비운 만큼 본문 쪽에서 A4 여백을 직접 준다. */
+  padding: 15mm 14mm;
+  box-sizing: border-box;
 }
 
 /* 인쇄 / PDF 저장: 네비게이션 바와 버튼 등 조작용 UI는 모두 숨기고
    노트 본문만 깔끔하게 한 장으로 흐르게 한다. */
 @media print {
+  /* margin: 0 -- 크롬 기본 인쇄 머리글/바닥글(주소 URL, 날짜)은 @page 여백
+     공간에 찍힌다. 여백을 0으로 없애면 그 공간 자체가 사라져 머리글/바닥글이
+     함께 사라진다. 대신 본문 쪽(main/aside/.print-sheet)에 직접 여백을 줘서
+     종이 끝에 내용이 붙지 않게 한다. */
   @page {
     size: A4;
-    margin: 16mm;
+    margin: 0;
   }
 
   .no-print,
@@ -60,7 +67,7 @@ body {
   main {
     display: block !important;
     max-width: none !important;
-    padding: 0 !important;
+    padding: 15mm 14mm !important;
   }
 
   aside {
@@ -68,7 +75,7 @@ body {
     width: 100% !important;
     max-height: none !important;
     overflow: visible !important;
-    padding: 0 !important;
+    padding: 15mm 14mm !important;
   }
 
   article {
