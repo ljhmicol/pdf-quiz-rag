@@ -79,6 +79,15 @@ _ALPHA_PATTERN = re.compile(r"알파(?!벳|고)")
 # '베타 테스트', '베타버전', '베타 버전'도 마찬가지로 제외한다.
 _BETA_PATTERN = re.compile(r"베타(?!\s*(?:테스트|버전))")
 
+# 원본 PDF에서 ² / ³가 일반 숫자로 추출되면 LLM도 캐럿(^) 없이 'ax2', 'b2',
+# '(α + β)2'처럼 그대로 베껴 쓴다. 이 경우를 잡기 위한 보강 규칙이다.
+# 바로 앞 글자가 소문자 알파벳/그리스 문자/닫는 괄호일 때만 -- 'Q2'(대문자),
+# 'p.2'(마침표) 같은 번호 표기는 건드리지 않는다.
+# 바로 뒤에 글자가 더 이어지면 제외 -- 'B2B'처럼 숫자 뒤에 알파벳이 오면
+# 지수가 아니라 약어이므로 그대로 둔다. 'Q2', 'p.2', '2b'', '2αβ'는 모두
+# 앞/뒤 조건 중 하나 이상에 걸려 치환되지 않는다.
+_BARE_EXPONENT_PATTERN = re.compile(r"(?<=[a-zα-ωΑ-Ω)])([23])(?![0-9A-Za-zα-ωΑ-Ω])")
+
 
 def _to_superscript(match: re.Match) -> str:
     return match.group(1).translate(_SUPERSCRIPT)
@@ -89,9 +98,10 @@ def _normalize_math_text(text: str) -> str:
         text = text.replace(old, new)
     text = _CARET_EXPONENT_PATTERN.sub(_to_superscript, text)
     text = _STAR_EXPONENT_PATTERN.sub(_to_superscript, text)
-    text = _ROOT_PATTERN.sub(r"√\1", text)
     text = _ALPHA_PATTERN.sub("α", text)
     text = _BETA_PATTERN.sub("β", text)
+    text = _BARE_EXPONENT_PATTERN.sub(_to_superscript, text)
+    text = _ROOT_PATTERN.sub(r"√\1", text)
     return text
 
 
