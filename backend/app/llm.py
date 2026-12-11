@@ -2,6 +2,7 @@
 deterministic MOCK_MODE generator so the full pipeline (and the frontend) can be
 exercised with zero API keys."""
 import json
+import re
 import httpx
 from .config import settings
 
@@ -51,6 +52,47 @@ SYSTEM_INSTRUCTION = (
     "알파 <= x <= 베타 -> α ≤ x ≤ β. 위첨자(²³), 그리스 문자(α β γ θ π), 비교/연산 기호(≥ ≤ ≠ ± × ÷)는 "
     "전부 유니코드 문자 그대로 출력하고, 아스키 근사 표기나 LaTeX 문법(^2, \\\\alpha, \\\\geq 등)은 쓰지 마라."
 )
+
+
+# 프롬프트로 지시해도 모델이 ^2 / >= / '알파' / '루트 m' 같은 코딩식·한글 음독
+# 표기를 계속 내보내므로, 파싱 직후 문자열을 훑어 유니코드 기호로 정리한다.
+_SYMBOL_REPLACEMENTS = (
+    ("^2", "²"),
+    ("^3", "³"),
+    (">=", "≥"),
+    ("<=", "≤"),
+    ("!=", "≠"),
+)
+
+# '루트 m', '루트2' -> '√m', '√2'. 뒤에 수식 피연산자가 올 때만 바꾼다.
+_ROOT_PATTERN = re.compile(r"루트\s*([a-zA-Z0-9(αβγ])")
+
+# '알파벳', '알파고'처럼 수식과 무관한 일반 단어는 건드리지 않는다.
+_ALPHA_PATTERN = re.compile(r"알파(?!벳|고)")
+
+# '베타 테스트', '베타버전', '베타 버전'도 마찬가지로 제외한다.
+_BETA_PATTERN = re.compile(r"베타(?!\s*(?:테스트|버전))")
+
+
+def _normalize_math_text(text: str) -> str:
+    for old, new in _SYMBOL_REPLACEMENTS:
+        text = text.replace(old, new)
+    text = _ROOT_PATTERN.sub(r"√\1", text)
+    text = _ALPHA_PATTERN.sub("α", text)
+    text = _BETA_PATTERN.sub("β", text)
+    return text
+
+
+def normalize_math_symbols(value):
+    """dict/list/str를 재귀적으로 훑어 모든 문자열 값의 수식 표기를 정리한다.
+    문자열이 아닌 값(페이지 번호, None 등)은 그대로 둔다."""
+    if isinstance(value, str):
+        return _normalize_math_text(value)
+    if isinstance(value, list):
+        return [normalize_math_symbols(v) for v in value]
+    if isinstance(value, dict):
+        return {k: normalize_math_symbols(v) for k, v in value.items()}
+    return value
 
 
 def build_context_block(chunks: list[dict]) -> str:
@@ -188,7 +230,7 @@ def _mock_generate(chunks: list[dict]) -> dict:
 
 async def generate_summary_and_questions(chunks: list[dict]) -> dict:
     if settings.MOCK_MODE:
-        return _mock_generate(chunks)
+        return normalize_math_symbols(_mock_generate(chunks))
 
     context = build_context_block(chunks)
     prompt = (
@@ -210,7 +252,7 @@ async def generate_summary_and_questions(chunks: list[dict]) -> dict:
     for attempt in range(2):
         try:
             raw = await _call()
-            return _extract_json(raw)
+            return normalize_math_symbols(_extract_json(raw))
         except Exception as e:  # retry once on parse/transient failure
             last_err = e
             continue
