@@ -15,6 +15,12 @@ import { analyzePdf, fetchQuota, submitWaitlist } from './api.js'
 import { loadState, saveState, clearState } from './storage.js'
 import { summariesToMarkdown } from './notesMarkdown.js'
 
+// B2B(학원 납품) 모드에서는 "강의록"보다 학원 수업 교재에 어울리는 표현을 쓴다.
+const HERO_TITLE = branding.IS_B2B_MODE ? '교재 PDF로 시험지·해설지 만들기' : '강의록 PDF로 예상 문제 만들기'
+const HERO_SUBTITLE = branding.IS_B2B_MODE
+  ? '수업 교재 PDF를 업로드하면 단원별 핵심 요약 노트와 페이지 출처가 담긴 예상 문제 10개를 만들어 드려요.'
+  : '전공 강의록 PDF를 업로드하면 주제별 벼락치기 노트와 페이지 출처가 달린 예상 문제 10개를 만들어 드립니다.'
+
 function defaultAnswer() {
   return { status: 'unanswered', selected: null, shortText: '', shortRevealed: false, isCorrect: null }
 }
@@ -200,13 +206,8 @@ export default function App() {
       {status !== 'done' && (
         <main className="mx-auto max-w-xl px-4 py-16 sm:py-24">
           <header className="mb-8 text-center">
-            <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">
-              강의록 PDF로 예상 문제 만들기
-            </h1>
-            <p className="mt-2 text-[13.5px] text-gray-500">
-              전공 강의록 PDF를 업로드하면 주제별 벼락치기 노트와 페이지 출처가 달린 예상 문제 10개를
-              만들어 드립니다.
-            </p>
+            <h1 className="text-xl font-extrabold tracking-tight text-ink sm:text-2xl">{HERO_TITLE}</h1>
+            <p className="mt-2 text-[13.5px] text-gray-500">{HERO_SUBTITLE}</p>
           </header>
 
           {status === 'idle' && (
