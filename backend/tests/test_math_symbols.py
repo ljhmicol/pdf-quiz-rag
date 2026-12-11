@@ -12,6 +12,18 @@ class NormalizeMathSymbolsTest(unittest.TestCase):
     def test_exponent_and_greek(self):
         self.assertEqual(normalize_math_symbols("알파^2 + 베타^2"), "α² + β²")
 
+    def test_exponent_variants(self):
+        self.assertEqual(normalize_math_symbols("ax^2 + bx^3"), "ax² + bx³")
+        self.assertEqual(normalize_math_symbols("x^{2}"), "x²")
+        self.assertEqual(normalize_math_symbols("x**2"), "x²")
+        self.assertEqual(normalize_math_symbols("2^10 바이트"), "2¹⁰ 바이트")
+        self.assertEqual(normalize_math_symbols("O(n^2) 시간"), "O(n²) 시간")
+        self.assertEqual(normalize_math_symbols("x^n"), "xⁿ")
+
+    def test_markdown_emphasis_is_preserved(self):
+        # '**2단원**'처럼 앞에 피연산자가 없는 ** 는 지수가 아니므로 그대로 둔다.
+        self.assertEqual(normalize_math_symbols("**2단원** 정리"), "**2단원** 정리")
+
     def test_root(self):
         self.assertEqual(normalize_math_symbols("p + q 루트 m"), "p + q √m")
         self.assertEqual(normalize_math_symbols("루트2"), "√2")

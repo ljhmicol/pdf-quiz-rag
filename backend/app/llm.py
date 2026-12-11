@@ -57,12 +57,18 @@ SYSTEM_INSTRUCTION = (
 # 프롬프트로 지시해도 모델이 ^2 / >= / '알파' / '루트 m' 같은 코딩식·한글 음독
 # 표기를 계속 내보내므로, 파싱 직후 문자열을 훑어 유니코드 기호로 정리한다.
 _SYMBOL_REPLACEMENTS = (
-    ("^2", "²"),
-    ("^3", "³"),
     (">=", "≥"),
     ("<=", "≤"),
     ("!=", "≠"),
 )
+
+_SUPERSCRIPT = str.maketrans("0123456789n", "⁰¹²³⁴⁵⁶⁷⁸⁹ⁿ")
+
+# x^2, x^{2}, x^10, x^n -> x², x², x¹⁰, xⁿ. 중괄호와 여러 자리 지수까지 받는다.
+_CARET_EXPONENT_PATTERN = re.compile(r"\^\{?(\d+|n)\}?")
+
+# x**2 -> x². 앞에 피연산자가 있을 때만 바꿔서, 마크다운 강조(**2단원**)는 건드리지 않는다.
+_STAR_EXPONENT_PATTERN = re.compile(r"(?<=[A-Za-z0-9)])\*\*(\d+|n)")
 
 # '루트 m', '루트2' -> '√m', '√2'. 뒤에 수식 피연산자가 올 때만 바꾼다.
 _ROOT_PATTERN = re.compile(r"루트\s*([a-zA-Z0-9(αβγ])")
@@ -74,9 +80,15 @@ _ALPHA_PATTERN = re.compile(r"알파(?!벳|고)")
 _BETA_PATTERN = re.compile(r"베타(?!\s*(?:테스트|버전))")
 
 
+def _to_superscript(match: re.Match) -> str:
+    return match.group(1).translate(_SUPERSCRIPT)
+
+
 def _normalize_math_text(text: str) -> str:
     for old, new in _SYMBOL_REPLACEMENTS:
         text = text.replace(old, new)
+    text = _CARET_EXPONENT_PATTERN.sub(_to_superscript, text)
+    text = _STAR_EXPONENT_PATTERN.sub(_to_superscript, text)
     text = _ROOT_PATTERN.sub(r"√\1", text)
     text = _ALPHA_PATTERN.sub("α", text)
     text = _BETA_PATTERN.sub("β", text)
