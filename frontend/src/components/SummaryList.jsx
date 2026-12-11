@@ -1,5 +1,9 @@
 import Diagram from './Diagram.jsx'
 import SlidePreview from './SlidePreview.jsx'
+import branding from '../branding.config.js'
+
+// B2B(학원 납품) 모드에서는 "벼락치기"보다 수업 자료에 어울리는 표현을 쓴다.
+const NOTES_TITLE = branding.IS_B2B_MODE ? '단원별 핵심 요약 노트' : '주제별 벼락치기 노트'
 
 export default function SummaryList({ summaries, sessionId, previewPages, onCopy, onPrint }) {
   if (!summaries?.length) return null
@@ -15,7 +19,7 @@ export default function SummaryList({ summaries, sessionId, previewPages, onCopy
   return (
     <section>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold text-ink">주제별 벼락치기 노트</h2>
+        <h2 className="text-sm font-bold text-ink">{NOTES_TITLE}</h2>
         <div className="no-print flex gap-1.5">
           <button
             onClick={onCopy}

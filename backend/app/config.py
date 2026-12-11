@@ -31,8 +31,9 @@ class Settings:
     OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     MAX_UPLOAD_MB: float = float(os.getenv("MAX_UPLOAD_MB", "10"))
 
-    # 하루 무료 생성 횟수(IP 기준). 새 이름은 DAILY_LIMIT이고, 이전 이름인
-    # DAILY_LIMIT_PER_IP도 하위 호환으로 계속 인정한다.
+    # 하루 무료 생성 횟수(IP 기준). 0이면 무제한 -- 학원별 단독 납품(B2B) 배포나
+    # 시연 녹화에서는 이 한도가 의미 없으므로 0으로 두고 미들웨어가 통째로 우회한다.
+    # 새 이름은 DAILY_LIMIT이고, 이전 이름인 DAILY_LIMIT_PER_IP도 하위 호환으로 인정한다.
     DAILY_LIMIT: int = int(os.getenv("DAILY_LIMIT") or os.getenv("DAILY_LIMIT_PER_IP") or "3")
     MAX_CHUNKS_IN_CONTEXT: int = int(os.getenv("MAX_CHUNKS_IN_CONTEXT", "12"))
     NUM_PAGE_BUCKETS: int = int(os.getenv("NUM_PAGE_BUCKETS", "6"))

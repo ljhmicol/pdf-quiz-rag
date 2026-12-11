@@ -90,6 +90,15 @@ class DailyIpRateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         ip = client_ip(request)
+
+        # DAILY_LIMIT=0은 "무제한"을 뜻한다. 학원별 단독 납품(B2B) 배포나 시연
+        # 녹화에서는 쿼터 자체가 의미 없으므로 예약/환불 없이 그대로 통과시킨다.
+        # 통계(분석 성공/에러 수)는 여전히 기록한다.
+        if settings.DAILY_LIMIT <= 0:
+            response = await call_next(request)
+            stats_store.record_analyze_attempt(ip, response.status_code)
+            return response
+
         # 들어올 때 1회를 '예약'한다. 요청 처리 중에 차감이 끝나 있어야 동시에 들어온
         # 요청들이 한도 검사를 모두 통과해 LLM을 초과 호출하는 일을 막을 수 있다.
         if not quota_store.consume(ip):

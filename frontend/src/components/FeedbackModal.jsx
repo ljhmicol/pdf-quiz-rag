@@ -38,7 +38,7 @@ export default function FeedbackModal({ open, onClose, onSubmitted }) {
               className={[
                 'flex-1 rounded-xl border px-3 py-2 text-[13px] font-semibold transition-colors',
                 satisfaction === opt.value
-                  ? 'border-ink bg-ink text-white'
+                  ? 'border-brand bg-brand text-brand-fg'
                   : 'border-line bg-white text-ink hover:bg-canvas',
               ].join(' ')}
             >
@@ -59,7 +59,7 @@ export default function FeedbackModal({ open, onClose, onSubmitted }) {
           type="button"
           onClick={handleSubmit}
           disabled={sending}
-          className="rounded-xl bg-ink px-4 py-2.5 text-[13.5px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="rounded-xl bg-brand px-4 py-2.5 text-[13.5px] font-semibold text-brand-fg transition-opacity hover:opacity-90 disabled:opacity-50"
         >
           {sending ? '전송 중...' : '의견 보내기'}
         </button>

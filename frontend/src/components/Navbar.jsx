@@ -1,5 +1,7 @@
+import branding from '../branding.config.js'
+
 function QuotaBadge({ quota }) {
-  if (!quota) return null
+  if (branding.IS_B2B_MODE || !quota) return null
   const { remaining_quota: remaining, daily_limit: limit } = quota
   const exhausted = remaining <= 0
 
@@ -21,10 +23,14 @@ export default function Navbar({ filename, onNewUpload, quota, examMode, onToggl
     <header className="no-print sticky top-0 z-30 border-b border-line bg-white/80 backdrop-blur-sm">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
         <div className="flex items-center gap-2">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink text-sm font-bold text-white">
-            E
-          </span>
-          <span className="text-[15px] font-bold tracking-tight text-ink">ExamLens</span>
+          {branding.LOGO_IMAGE_SRC ? (
+            <img src={branding.LOGO_IMAGE_SRC} alt={branding.ACADEMY_NAME} className="h-7 w-7 rounded-lg object-contain" />
+          ) : (
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand text-sm font-bold text-brand-fg">
+              {branding.LOGO_TEXT}
+            </span>
+          )}
+          <span className="text-[15px] font-bold tracking-tight text-ink">{branding.ACADEMY_NAME}</span>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -35,7 +41,7 @@ export default function Navbar({ filename, onNewUpload, quota, examMode, onToggl
               className={[
                 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors',
                 examMode
-                  ? 'border-ink bg-ink text-white'
+                  ? 'border-brand bg-brand text-brand-fg'
                   : 'border-line bg-white text-gray-600 hover:border-ink/30',
               ].join(' ')}
             >
@@ -58,7 +64,7 @@ export default function Navbar({ filename, onNewUpload, quota, examMode, onToggl
           {onNewUpload && (
             <button
               onClick={onNewUpload}
-              className="rounded-full bg-ink px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
+              className="rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-brand-fg transition-colors hover:bg-brand-hover"
             >
               새 PDF 업로드
             </button>

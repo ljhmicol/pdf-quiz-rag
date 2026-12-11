@@ -140,7 +140,7 @@ function ShortBody({ q, answer, onAnswer }) {
       {!revealed && (
         <button
           onClick={reveal}
-          className="mt-2.5 rounded-lg bg-ink px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-gray-800"
+          className="mt-2.5 rounded-lg bg-brand px-3.5 py-1.5 text-xs font-semibold text-brand-fg transition-colors hover:bg-brand-hover"
         >
           모범 답안 확인
         </button>

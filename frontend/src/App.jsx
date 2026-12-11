@@ -7,8 +7,10 @@ import SummaryList from './components/SummaryList.jsx'
 import ProgressCard from './components/ProgressCard.jsx'
 import QuizToolbar from './components/QuizToolbar.jsx'
 import QuestionCard from './components/QuestionCard.jsx'
+import PrintSheet from './components/PrintSheet.jsx'
 import Toast from './components/Toast.jsx'
 import FeedbackModal from './components/FeedbackModal.jsx'
+import branding from './branding.config.js'
 import { analyzePdf, fetchQuota, submitWaitlist } from './api.js'
 import { loadState, saveState, clearState } from './storage.js'
 import { summariesToMarkdown } from './notesMarkdown.js'
@@ -31,6 +33,7 @@ export default function App() {
   const [waitlistContact, setWaitlistContact] = useState('')
   const [waitlistSent, setWaitlistSent] = useState(false)
   const [waitlistSending, setWaitlistSending] = useState(false)
+  const [printMode, setPrintMode] = useState(null) // null | 'exam' | 'answer'
 
   // 복원이 끝나기 전에는 절대 저장하지 않는다. 그렇지 않으면 초기 빈 상태가
   // 저장된 작업 내용을 덮어써 버린다.
@@ -49,7 +52,9 @@ export default function App() {
 
   // 2) 남은 무료 횟수는 항상 서버에서 다시 조회한다 -- 저장된 값은 날짜가 바뀌거나
   //    서버가 재시작되면 낡은 값이 된다. /api/quota는 쿼터를 소모하지 않는다.
+  //    B2B 모드(학원 단독 납품)에서는 쿼터 배지 자체를 숨기므로 조회할 필요가 없다.
   useEffect(() => {
+    if (branding.IS_B2B_MODE) return
     let cancelled = false
     fetchQuota()
       .then((q) => {
@@ -63,6 +68,22 @@ export default function App() {
     }
   }, [])
 
+  // 4) 시험지/해설지 인쇄: printMode가 바뀌면 body에 클래스를 붙여 평소 화면을
+  //    숨기고(index.css), 렌더링이 끝난 뒤(rAF) window.print()를 호출한다.
+  //    먼저 호출하면 아직 안 그려진 빈 시트가 찍힌다.
+  useEffect(() => {
+    document.body.classList.toggle('printing-sheet', !!printMode)
+    if (!printMode) return
+    const raf = requestAnimationFrame(() => window.print())
+    return () => cancelAnimationFrame(raf)
+  }, [printMode])
+
+  useEffect(() => {
+    const onAfterPrint = () => setPrintMode(null)
+    window.addEventListener('afterprint', onAfterPrint)
+    return () => window.removeEventListener('afterprint', onAfterPrint)
+  }, [])
+
   // 3) 결과/풀이 상태가 바뀌면 자동 저장 (복원 완료 후에만).
   useEffect(() => {
     if (!hydrated.current) return
@@ -71,7 +92,7 @@ export default function App() {
   }, [result, answers])
 
   const questions = result?.questions ?? []
-  const quotaExhausted = quota ? quota.remaining_quota <= 0 : false
+  const quotaExhausted = !branding.IS_B2B_MODE && quota ? quota.remaining_quota <= 0 : false
 
   const answersArray = useMemo(
     () => questions.map((_, i) => answers[i] ?? defaultAnswer()),
@@ -167,7 +188,7 @@ export default function App() {
 
   return (
     <div className="min-h-full">
-      <Analytics />
+      {!branding.IS_B2B_MODE && <Analytics />}
       <Navbar
         filename={status === 'done' ? result?.filename : null}
         onNewUpload={status === 'done' ? handleNewUpload : null}
@@ -241,7 +262,7 @@ export default function App() {
               <p className="mt-1 text-sm text-red-700">{error}</p>
               <button
                 onClick={handleNewUpload}
-                className="mt-4 rounded-lg bg-ink px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-gray-800"
+                className="mt-4 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-brand-fg transition-colors hover:bg-brand-hover"
               >
                 다시 시도
               </button>
@@ -294,6 +315,8 @@ export default function App() {
               onFilterChange={setFilter}
               onReset={resetQuiz}
               wrongCount={wrongCount}
+              onPrintExam={() => setPrintMode('exam')}
+              onPrintAnswer={() => setPrintMode('answer')}
             />
 
             {visibleQuestions.length === 0 ? (
@@ -311,27 +334,38 @@ export default function App() {
         </main>
       )}
 
-      <footer className="no-print mx-auto max-w-6xl px-4 py-6 text-center">
-        <button
-          type="button"
-          onClick={() => setFeedbackOpen(true)}
-          className="text-[12.5px] font-semibold text-gray-400 underline-offset-2 transition-colors hover:text-ink hover:underline"
-        >
-          의견 보내기
-        </button>
-      </footer>
+      {status === 'done' && result && (
+        <>
+          <PrintSheet mode="exam" active={printMode === 'exam'} questions={questions} filename={result.filename} />
+          <PrintSheet mode="answer" active={printMode === 'answer'} questions={questions} filename={result.filename} />
+        </>
+      )}
 
-      <FeedbackModal
-        open={feedbackOpen}
-        onClose={() => setFeedbackOpen(false)}
-        onSubmitted={(ok) =>
-          setToast(
-            ok
-              ? { kind: 'ok', message: '의견이 전달되었습니다. 감사합니다!' }
-              : { kind: 'error', message: '전송에 실패했습니다. 다시 시도해 주세요.' },
-          )
-        }
-      />
+      {!branding.IS_B2B_MODE && (
+        <>
+          <footer className="no-print mx-auto max-w-6xl px-4 py-6 text-center">
+            <button
+              type="button"
+              onClick={() => setFeedbackOpen(true)}
+              className="text-[12.5px] font-semibold text-gray-400 underline-offset-2 transition-colors hover:text-ink hover:underline"
+            >
+              의견 보내기
+            </button>
+          </footer>
+
+          <FeedbackModal
+            open={feedbackOpen}
+            onClose={() => setFeedbackOpen(false)}
+            onSubmitted={(ok) =>
+              setToast(
+                ok
+                  ? { kind: 'ok', message: '의견이 전달되었습니다. 감사합니다!' }
+                  : { kind: 'error', message: '전송에 실패했습니다. 다시 시도해 주세요.' },
+              )
+            }
+          />
+        </>
+      )}
 
       <Toast toast={toast} onDone={() => setToast(null)} />
     </div>

@@ -33,9 +33,20 @@ body {
   background: transparent;
 }
 
+/* 시험지/정답·해설지(PrintSheet)는 화면에는 절대 보이지 않고, 인쇄 중에만
+   printMode와 일치하는 것 하나만 보인다 (App.jsx의 printMode 상태 참고). */
+.print-sheet {
+  display: none;
+}
+
 /* 인쇄 / PDF 저장: 네비게이션 바와 버튼 등 조작용 UI는 모두 숨기고
    노트 본문만 깔끔하게 한 장으로 흐르게 한다. */
 @media print {
+  @page {
+    size: A4;
+    margin: 16mm;
+  }
+
   .no-print,
   .no-print * {
     display: none !important;
@@ -70,4 +81,128 @@ body {
     box-shadow: none !important;
     backdrop-filter: none !important;
   }
+
+  /* 시험지/해설지를 출력하는 동안에는 평소 화면(네비게이션·풀이 화면)을
+     전부 숨기고 활성화된 시트 하나만 보여준다. body.printing-sheet는
+     App.jsx가 printMode가 켜져 있을 때만 붙인다. */
+  body.printing-sheet main,
+  body.printing-sheet aside {
+    display: none !important;
+  }
+
+  .print-sheet.active {
+    display: block !important;
+  }
+}
+
+.print-sheet-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 2px solid #111827;
+  padding-bottom: 10px;
+  margin-bottom: 18px;
+}
+
+.print-sheet-academy {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  margin: 0;
+}
+
+.print-sheet-title {
+  font-size: 20px;
+  font-weight: 800;
+  margin: 2px 0 0;
+}
+
+.print-sheet-meta {
+  text-align: right;
+  font-size: 12px;
+  color: #374151;
+}
+
+.print-sheet-meta p {
+  margin: 2px 0;
+}
+
+.print-sheet-questions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.print-sheet-question {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  padding: 10px 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.print-sheet-qtext {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.print-sheet-qnum {
+  font-weight: 800;
+  margin-right: 2px;
+}
+
+.print-sheet-qtype {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b7280;
+  white-space: nowrap;
+}
+
+.print-sheet-options {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.print-sheet-options li {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 2px 0;
+}
+
+.print-sheet-correct {
+  font-weight: 800;
+}
+
+.print-sheet-ox,
+.print-sheet-answer {
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+
+.print-sheet-blanks {
+  margin-top: 8px;
+}
+
+.print-sheet-blank-line {
+  height: 22px;
+  border-bottom: 1px solid #9ca3af;
+}
+
+.print-sheet-explanation {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #374151;
+}
+
+.print-sheet-explanation p {
+  margin: 2px 0;
+}
+
+.print-sheet-evidence {
+  font-style: italic;
+  color: #6b7280;
 }

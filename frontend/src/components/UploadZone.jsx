@@ -41,8 +41,8 @@ export default function UploadZone({ onFile, disabled }) {
         onClick={() => !disabled && inputRef.current?.click()}
         className={[
           'cursor-pointer rounded-2xl border-2 border-dashed p-12 text-center transition-colors',
-          disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-ink/40 hover:bg-white',
-          dragOver ? 'border-ink bg-white' : 'border-line bg-white/60',
+          disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-brand/40 hover:bg-white',
+          dragOver ? 'border-brand bg-white' : 'border-line bg-white/60',
         ].join(' ')}
       >
         <input
@@ -53,8 +53,8 @@ export default function UploadZone({ onFile, disabled }) {
           disabled={disabled}
           onChange={(e) => validateAndSend(e.target.files?.[0])}
         />
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-ink/5">
-          <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6 text-ink">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-brand/10">
+          <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6 text-brand">
             <path
               d="M12 16V4m0 0 4 4m-4-4-4 4M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"
               stroke="currentColor"

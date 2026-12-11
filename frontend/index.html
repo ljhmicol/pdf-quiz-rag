@@ -1,31 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/favicon-180.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ExamLens - 전공 PDF 벼락치기 요약 &amp; 예상 문제 생성기</title>
+    <title>__ACADEMY_NAME__ - 교재 PDF 시험지·해설지 생성기</title>
 
-    <!-- 카카오톡/에브리타임 공유 미리보기용. og:image는 크롤러 요구사항상 반드시
-         절대경로(풀 URL)여야 하므로 프로덕션 도메인을 하드코딩한다. -->
+    <!-- 카카오톡/에브리타임 등 공유 미리보기용. og:image는 크롤러 요구사항상 반드시
+         절대경로(풀 URL)여야 하므로 branding.config.js의 SITE_URL로 조립한다.
+         __ACADEMY_NAME__/__OG_DESCRIPTION__/__SITE_URL__은 vite.config.js의
+         brandingHtmlPlugin이 빌드 시점에 치환한다. -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://pdf-quiz-rag.vercel.app/" />
-    <meta property="og:title" content="ExamLens - 전공 PDF 벼락치기 요약 & 예상 문제 생성기" />
-    <meta
-      property="og:description"
-      content="강의록 PDF만 올리면 핵심 요약 노트, 다이어그램, 출처 달린 예상 문제 10개를 바로 만들어 드립니다."
-    />
-    <meta property="og:image" content="https://pdf-quiz-rag.vercel.app/og-image.png" />
+    <meta property="og:url" content="__SITE_URL__/" />
+    <meta property="og:title" content="__ACADEMY_NAME__ - 교재 PDF 시험지·해설지 생성기" />
+    <meta property="og:description" content="__OG_DESCRIPTION__" />
+    <meta property="og:image" content="__SITE_URL__/og-image.png" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ExamLens - 전공 PDF 벼락치기 요약 & 예상 문제 생성기" />
-    <meta
-      name="twitter:description"
-      content="강의록 PDF만 올리면 핵심 요약 노트, 다이어그램, 출처 달린 예상 문제 10개를 바로 만들어 드립니다."
-    />
-    <meta name="twitter:image" content="https://pdf-quiz-rag.vercel.app/og-image.png" />
+    <meta name="twitter:title" content="__ACADEMY_NAME__ - 교재 PDF 시험지·해설지 생성기" />
+    <meta name="twitter:description" content="__OG_DESCRIPTION__" />
+    <meta name="twitter:image" content="__SITE_URL__/og-image.png" />
   </head>
   <body>
     <div id="root"></div>
